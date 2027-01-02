@@ -219,6 +219,30 @@ impl CalibRawApp {
         }
     }
 
+    /// Whether a brush with a feather is in use and has painted: on the
+    /// selected Brush sub-mask, in Refine, or with Clone or Heal.
+    pub(crate) fn feathered_brush_painted(&self) -> bool {
+        match self.active_brush() {
+            Some(ActiveBrush::Mask { .. }) => (self.masks.stack.selected_component())
+                .is_some_and(|component| component.geometry.is_initialized()),
+            Some(ActiveBrush::Refine { brush: true }) => {
+                !self.masks.stack.subject_refinement.dabs.is_empty()
+            }
+            Some(ActiveBrush::Retouch) => {
+                // The next click places the source while it is picked.
+                let strokes = &self.inpaint.edits.strokes;
+                !self.inpaint.source_pick_active
+                    && strokes.iter().any(|stroke| stroke.retouch.is_some())
+            }
+            Some(
+                ActiveBrush::Refine { brush: false }
+                | ActiveBrush::Object { .. }
+                | ActiveBrush::Remove,
+            )
+            | None => false,
+        }
+    }
+
     /// The brush of the selected sub-mask, while its tool is on the photo.
     fn active_mask_brush(&self) -> Option<ActiveBrush> {
         if self.develop_ui.mask_point_color.picker_active {

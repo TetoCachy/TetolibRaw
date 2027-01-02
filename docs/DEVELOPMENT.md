@@ -889,11 +889,11 @@ the pointer rests on it; touch layouts and users who turned popups off get
 its text as the control's tooltip. `app/guide.rs` decides when either shows
 and keeps the user's answers. Besides its own tutorial, which Show tutorial
 opens, a screen can have a follow-up about what shows on it, such as a People
-mask. A follow-up waits for a screen that has shown no tutorial or slides since
-it opened, so it never comes right after another. A screen's own tutorial may,
-where the user opened what it is about: a first mask after the empty Masks
-panel's, or Refine. The selected mask's own is the exception: once Refine's has
-shown, it waits like a follow-up. The tutorial overlay is the one exception to
+mask or several selected photos. A follow-up waits for a screen that has shown
+no tutorial or slides since it opened, so it never comes right after another. A
+screen's own tutorial may, where the user opened what it is about, such as Quick
+preview, Refine or a first mask. Only the selected mask's own, once Refine's has
+shown, waits like a follow-up. The tutorial overlay is the one exception to
 "every dialog is a `moduwu_design::Dialog`": it is an egui `Modal` of its own
 (`ui/guide/overlay.rs`, with its scrim, cards and bar in `ui/guide/overlay/`)
 because it must leave holes in its scrim. A dialog that opens over it stacks
@@ -937,11 +937,10 @@ others.
   `MAX_SPOTS` each. A spot whose anchor a layout does not draw is left out,
   and a page with none is skipped. A new tour adds a `Tour` variant, a key
   (saved in settings; never change one), an arm in `screen_tour`, or in
-  `follow_up` for one about what shows on a screen that has its own, and, if
-  it must not start before a part shows, an arm in `Tour::needs`. One over a
-  mask the user may still be drawing also goes into `Tour::over_a_mask`, or it
-  opens between two strokes. Things in one scrolling panel that may not fit it
-  together go on pages of their own, as the panel scrolls to each.
+  `follow_ups` for one about what shows on a screen that has its own, and, if
+  it must not start before a part shows, an arm in `Tour::needs`. Things in one
+  scrolling panel that may not fit it together go on pages of their own, as the
+  panel scrolls to each.
 - Popup: hand the control's response to `guide::explain(ui, response, ||
   Explainer::new(title, glyph).body(…))` after its own tooltip. `note` adds a
   weak word beside the title (Experimental), `detail` a second paragraph, and

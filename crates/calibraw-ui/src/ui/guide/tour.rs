@@ -25,6 +25,10 @@ pub(crate) enum Tour {
     PeopleMask,
     /// A Sky or Object mask, which has no Refine.
     AiMaskFix,
+    /// A brush with a feather that has painted, in Masks or Retouch.
+    Brush,
+    /// Several photos selected in the library.
+    Selection,
     Retouch,
     Export,
 }
@@ -82,6 +86,8 @@ impl Tour {
             Self::SubjectMask => "subject_mask",
             Self::PeopleMask => "people_mask",
             Self::AiMaskFix => "ai_mask_fix",
+            Self::Brush => "brush",
+            Self::Selection => "selection",
             Self::Retouch => "retouch",
             Self::Export => "export",
         }
@@ -102,17 +108,9 @@ impl Tour {
             // Once people are found: one person has no chips, and a device may
             // offer no parts.
             Self::PeopleMask => &[Anchor::PeopleChips, Anchor::PeopleParts],
+            Self::Selection => &[Anchor::SelectByList],
             _ => &[],
         }
-    }
-
-    /// Whether the tutorial shows over a mask that may still be drawn, and so
-    /// waits for a pause between its strokes.
-    pub(crate) const fn over_a_mask(self) -> bool {
-        matches!(
-            self,
-            Self::MaskEdit | Self::Refine | Self::SubjectMask | Self::PeopleMask | Self::AiMaskFix
-        )
     }
 
     /// The tutorial's pages on `device`: up to [`MAX_SPOTS`] things each,
@@ -431,6 +429,63 @@ impl Tour {
                 ],
             ],
             Self::AiMaskFix => vec![vec![fix_selection()]],
+            Self::Brush => {
+                let mut page = Vec::new();
+                // A finger paints: only a pointer's other button sizes.
+                if !touch {
+                    page.push(spot(
+                        Anchor::Photo,
+                        tr("Size the brush on the photo"),
+                        tr("Hold the right mouse button and drag: sideways for the size, up or down for the feather."),
+                    ));
+                }
+                page.push(spot(
+                    Anchor::BrushValues,
+                    tr("Size and feather"),
+                    pick(
+                        tr("The upper button sets the size, the lower one the feather. Drag it up or down, click it for a slider, or double-click it to reset it."),
+                        tr("The upper button sets the size, the lower one the feather. Drag it up or down, tap it for a slider, or double-tap it to reset it."),
+                    ),
+                ));
+                vec![page]
+            }
+            Self::Selection => {
+                let mut more = vec![
+                    spot(
+                        Anchor::SelectionPresets,
+                        tr("Presets"),
+                        tr("Under Edits, this menu applies a preset to all of them."),
+                    ),
+                    spot(
+                        Anchor::SelectByList,
+                        tr("Select by list"),
+                        tr("Paste file names, such as the picks a client sent, to select those photos."),
+                    ),
+                ];
+                if touch {
+                    more.push(spot(
+                        Anchor::LibraryGrid,
+                        tr("Select a run"),
+                        tr("Touch and hold a photo, then drag to select the photos on the way."),
+                    ));
+                }
+                vec![
+                    // The bar has room for both buttons, or More is where they are.
+                    vec![
+                        spot(
+                            Anchor::SelectionActions,
+                            tr("Work on them together"),
+                            tr("Batch edit changes settings and file names of all of them. Merge turns them into one photo, such as an HDR or a panorama."),
+                        ),
+                        spot(
+                            Anchor::SelectionMore,
+                            tr("Work on them together"),
+                            tr("In this menu, Merge turns them into one photo, such as an HDR or a panorama. Batch edit, under Edits, changes settings and file names of all of them."),
+                        ),
+                    ],
+                    more,
+                ]
+            }
             Self::Retouch => vec![vec![
                 spot(
                     Anchor::RetouchTools,

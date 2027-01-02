@@ -430,6 +430,9 @@ impl Sidebar {
                                 look,
                                 enabled.then_some(egui::Sense::click_and_drag()),
                             );
+                            if value.has_ring() {
+                                anchors::mark(ui, Anchor::BrushValues, slot);
+                            }
                             if response.clicked() {
                                 open = (open != Some(value)).then_some(value);
                             }
