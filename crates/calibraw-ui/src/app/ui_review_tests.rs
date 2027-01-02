@@ -337,6 +337,12 @@ enum Setup {
     MaskPicker,
     /// The photo has no masks: the Masks panel offers every kind.
     MasksEmpty,
+    /// The photo's only mask selects its subject, as the model would make it.
+    SubjectMask,
+    /// The same with Refine open.
+    SubjectRefining,
+    /// The photo's only mask selects its sky.
+    SkyMask,
     /// Three Clone strokes, the last two selected, with Select on photo on:
     /// the stroke history, the selection's settings and its highlight.
     RetouchStrokes,
@@ -397,6 +403,9 @@ enum Guide {
     /// The screen's tutorial, started as Show tutorial starts it, on this
     /// page (from 1), which Next is tapped to reach.
     Tour(usize),
+    /// The screen's follow-up, which starts by itself once its own tutorial
+    /// has been seen.
+    FollowUp,
     /// The effect picker opened by Add and, from 1, its slides on this one,
     /// which Next is tapped to reach; 0 is the picker alone, its slides seen.
     /// Only devices with slides have the case.
@@ -432,7 +441,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 125] = [
+const CASES: [Case; 131] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -977,6 +986,36 @@ const CASES: [Case; 125] = [
         ..case("tour-mask-edit-2", AppTab::Develop, SidebarTab::Masks)
     },
     Case {
+        setup: Setup::SubjectMask,
+        guide: Guide::FollowUp,
+        ..case("tour-subject-mask", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        setup: Setup::SubjectRefining,
+        guide: Guide::Tour(1),
+        ..case("tour-refine", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        setup: Setup::SubjectRefining,
+        guide: Guide::Tour(2),
+        ..case("tour-refine-2", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        setup: Setup::SubjectRefining,
+        guide: Guide::Tour(3),
+        ..case("tour-refine-3", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        setup: Setup::SubjectRefining,
+        guide: Guide::Tour(4),
+        ..case("tour-refine-4", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        setup: Setup::SkyMask,
+        guide: Guide::FollowUp,
+        ..case("tour-ai-mask-fix", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
         setup: Setup::MasksEmpty,
         guide: Guide::Tour(1),
         ..case("tour-masks", AppTab::Develop, SidebarTab::Masks)
@@ -1103,7 +1142,11 @@ impl Case {
                 let narrow = size[0] < 600 || (caps.is_mobile() && size[1] < 600);
                 page <= 2 || narrow || (page == 3 && caps.is_desktop())
             }
-            Guide::None | Guide::Tour(_) => true,
+            // One thing a page on phones and narrow windows.
+            Guide::Tour(3..) if self.setup == Setup::SubjectRefining => {
+                size[0] < 600 || (caps.is_mobile() && size[1] < 600)
+            }
+            Guide::None | Guide::Tour(_) | Guide::FollowUp => true,
             Guide::EffectSlides(_) => caps.picker_slides,
             Guide::Popup { opener: None, .. } => caps.is_desktop(),
             Guide::Popup {
@@ -1177,6 +1220,9 @@ impl Case {
                 Setup::ExportFrame
                 | Setup::ExportWatermark
                 | Setup::MasksEmpty
+                | Setup::SubjectMask
+                | Setup::SubjectRefining
+                | Setup::SkyMask
                 | Setup::RetouchStrokes
                 | Setup::Snapshots
                 | Setup::SnapshotName => true,
@@ -1678,6 +1724,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 let mut ai_progress_sender = None;
                 let original_exposure = app.develop.exposure;
                 let original_geometry = app.develop.geometry;
+                let original_masks = app.masks.stack.clone();
                 // The Brand case replaces the lens state, opens its card and
                 // scrolls the panel, which the later cases must not see.
                 let before_lens_brand = (case.setup == Setup::LensBrand).then(|| {
@@ -2036,6 +2083,27 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         app.masks.stack.clear();
                         app.mark_all_mask_layers_dirty();
                     }
+                    Setup::SubjectMask | Setup::SubjectRefining | Setup::SkyMask => {
+                        let refining = case.setup == Setup::SubjectRefining;
+                        let (kind, center) = if case.setup == Setup::SkyMask {
+                            (MaskKind::Sky, [0.5, 0.0])
+                        } else {
+                            (MaskKind::Subject, [0.5, 0.6])
+                        };
+                        app.masks.stack.clear();
+                        app.masks
+                            .stack
+                            .add_mask(kind, &MaskNames::ENGLISH)
+                            .expect("room for a mask");
+                        let geometry = &mut app.masks.stack.masks[0].components[0].geometry;
+                        if let MaskGeometry::Ai { mask, .. } = geometry {
+                            *mask = Some(review_ai_mask(center));
+                        }
+                        app.sync_selected_mask_tool();
+                        app.masks.subject_refinement_active = refining;
+                        app.masks.brush_mode = BrushMode::Paint;
+                        app.mark_all_mask_layers_dirty();
+                    }
                     Setup::RetouchStrokes => {
                         let (width, height) = app
                             .develop
@@ -2304,6 +2372,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     // other frame from frame 4; the springs settle in about
                     // 0.6 s, at most 0.05 s a frame.
                     Guide::Tour(page) => 2 * page + TOUR_SETTLE_FRAMES,
+                    // It opens after 2.5 s without a press, a tenth of a
+                    // second a frame.
+                    Guide::FollowUp => 30 + TOUR_SETTLE_FRAMES,
                     // Add is tapped in frame 4 and Next from frame 8.
                     Guide::EffectSlides(page) => 2 * page + 6 + TOUR_SETTLE_FRAMES,
                     // The pointer rests from frame 6, once Portrait's sheet
@@ -2432,6 +2503,10 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 // for while its screen is not ready is dropped.
                 if matches!(case.guide, Guide::Tour(_)) {
                     app.show_tutorial();
+                }
+                if case.guide == Guide::FollowUp {
+                    app.preferences.guide.tutorials_enabled = true;
+                    app.preferences.guide.seen = ["mask_edit".to_owned()].into();
                 }
                 // Add shows the slides as the first time; the picker alone
                 // comes as after them.
@@ -2982,9 +3057,12 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         );
                     }
                     // The tutorial reached its page.
-                    if let (Guide::Tour(page @ 1..) | Guide::EffectSlides(page @ 1..), true) =
-                        (case.guide, settle_frame == settle_frames - 1)
-                    {
+                    let guide_page = match case.guide {
+                        Guide::Tour(page) | Guide::EffectSlides(page) => page,
+                        Guide::FollowUp => 1,
+                        Guide::None | Guide::Popup { .. } => 0,
+                    };
+                    if let (page @ 1.., true) = (guide_page, settle_frame == settle_frames - 1) {
                         // A label's text is its node's value.
                         let shown = |label: &str| {
                             accessible.as_ref().is_some_and(|update| {
@@ -3117,6 +3195,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.ui.guide = Default::default();
                     app.set_feature_popups_enabled(false);
                     app.preferences.guide.tutorials_enabled = false;
+                    app.preferences.guide.seen.clear();
                 }
                 if let Some(open) = sidebar_was_open {
                     app.develop_ui.sidebar_open = open;
@@ -3278,6 +3357,15 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.develop.geometry = original_geometry;
                     app.reset_edit_history();
                 }
+                if matches!(
+                    case.setup,
+                    Setup::SubjectMask | Setup::SubjectRefining | Setup::SkyMask
+                ) {
+                    app.masks.stack = original_masks;
+                    app.sync_selected_mask_tool();
+                    app.mark_all_mask_layers_dirty();
+                    app.reset_edit_history();
+                }
                 if case.setup == Setup::CropTurn {
                     app.develop.geometry = original_geometry;
                     app.develop_ui.crop_constraint_reference = None;
@@ -3327,7 +3415,7 @@ fn guide_events(
         labelled_widget(update, label, screen, false).ok_or(label)
     };
     Ok(match guide {
-        Guide::None => Vec::new(),
+        Guide::None | Guide::FollowUp => Vec::new(),
         Guide::Tour(page) if frame >= 4 && frame.is_multiple_of(2) && frame / 2 <= page => {
             tap(find("Next")?)
         }
@@ -3656,6 +3744,23 @@ fn review_thumbnail(context: &egui::Context, raw: &LoadedRaw) -> Thumbnail {
         ),
         size,
     }
+}
+
+/// A mask as the AI models give them: an ellipse around `center`, in
+/// fractions of the photo, with a soft edge.
+fn review_ai_mask(center: [f32; 2]) -> MaskImage {
+    const SIZE: [u32; 2] = [192, 128];
+    let pixels = (0..SIZE[1])
+        .flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]))
+        .map(|pixel| {
+            let [x, y] = std::array::from_fn(|axis| {
+                (pixel[axis] as f32 + 0.5) / SIZE[axis] as f32 - center[axis]
+            });
+            let distance = (x / 0.3).hypot(y / 0.35);
+            (((1.1 - distance) / 0.2).clamp(0.0, 1.0) * 255.0) as u8
+        })
+        .collect();
+    MaskImage::new(SIZE[0], SIZE[1], pixels).expect("a pixel for every place")
 }
 
 /// Several masks with components of each combine mode and effects of their
