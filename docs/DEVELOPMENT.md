@@ -658,6 +658,18 @@ canvases, mask cards, and colour controls in their existing components.
   previous and next photo keys, a swipe) fades in at its place from
   the backdrop instead (`photo_flight::switch`), and its render fades in under
   its thumbnail the same way.
+- The filmstrip shows what the Library's grid shows, in its order
+  (`LibraryState::visible_entry_indices`); the previous and next photo, a swipe
+  and the neighbour prefetch follow the same photos (`LibraryState::place_of`).
+  A rating, flag or color label given in Develop goes through
+  `develop::review_then_move_on`: when the filters hide the open photo by its
+  new review, its neighbour opens, as the grid's active photo moves on. With no
+  other photo left it stays open. A key pressed while that neighbour loads
+  changes the neighbour, so several photos can be rated in a row without
+  waiting. Anything else, such as an edit under the Edits filter, only takes
+  the photo out of the filmstrip, so nothing switches photos during an edit.
+  What is in view stays in place while the filmstrip's photos change
+  (`FilmstripScroll`).
 - While a photo opens, also in place of another, Develop's panels and
   Portrait's sheet have nothing of it, or defaults in place of its edit
   (`ui::photo_contents`). What only an open photo has takes

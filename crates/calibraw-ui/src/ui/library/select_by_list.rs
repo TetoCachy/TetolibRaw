@@ -57,11 +57,11 @@ impl ShownNames {
             names.entry(name.to_owned()).or_default().push(photo);
         };
         for &photo in shown {
-            let file = library.entries[photo].asset.display_name.to_lowercase();
-            let stem = without_extension(&file);
+            let file = &library.entries[photo].lowercase_name;
+            let stem = without_extension(file);
             add(&mut names.whole, stem, photo);
             if stem != file {
-                add(&mut names.whole, &file, photo);
+                add(&mut names.whole, file, photo);
             }
             let parts = stem.split(|c: char| !c.is_alphanumeric());
             for part in parts.filter(|part| looks_like_a_name(part)) {

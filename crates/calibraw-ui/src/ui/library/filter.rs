@@ -75,6 +75,15 @@ impl LibraryPhotoFilter {
             && (!self.possibly_soft || focus == Some(FocusVerdict::PossiblySoft))
     }
 
+    /// Whether the filter judges `photo` by something the scan left unread.
+    pub(super) fn waits_for(&self, photo: &LibraryAssetMetadata) -> bool {
+        let by_review =
+            any_selected(&self.ratings) || any_selected(&self.flags) || any_selected(&self.labels);
+        by_review && (photo.review_unread || photo.sidecar_unread)
+            || any_selected(&self.edits) && photo.sidecar_unread
+            || self.capture.active() && photo.dimensions_hint.is_none()
+    }
+
     /// The ratings the filter shows, such as "5★, 4★", or `None` for all.
     fn rating_summary(&self) -> Option<String> {
         let labels = (0..=5).rev().map(|rating| {

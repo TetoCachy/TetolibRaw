@@ -2860,6 +2860,7 @@
   "Focus point": "Focus point",
   "Could not read this photo: {error}": "Regrettably, could not read this photograph: {error}",
   "Checking the focus…": "Inspecting the focus…",
+  "The focus check continues in the Library": "The inspection of the focus resumes in the Library",
   "Focus {completed}/{total}": "Focus {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Present each photograph at 100% where the camera focused",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Presents photographs softer than the finest of their burst, or crisp nowhere at all. Photographs appear as they are inspected.",

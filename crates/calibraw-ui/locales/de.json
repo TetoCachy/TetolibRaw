@@ -2860,6 +2860,7 @@
   "Focus point": "Fokuspunkt",
   "Could not read this photo: {error}": "Dieses Foto konnte nicht gelesen werden: {error}",
   "Checking the focus…": "Fokus wird geprüft…",
+  "The focus check continues in the Library": "Die Fokusprüfung läuft in der Bibliothek weiter",
   "Focus {completed}/{total}": "Fokus {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Jedes Foto bei 100 % dort zeigen, wo die Kamera fokussiert hat",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Zeigt Fotos, die unschärfer sind als das beste ihrer Serie oder nirgends scharf sind. Fotos erscheinen, sobald sie geprüft sind.",

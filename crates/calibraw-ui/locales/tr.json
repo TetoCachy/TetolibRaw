@@ -2860,6 +2860,7 @@
   "Focus point": "Odak noktası",
   "Could not read this photo: {error}": "Bu fotoğraf okunamadı: {error}",
   "Checking the focus…": "Odak denetleniyor…",
+  "The focus check continues in the Library": "Odak denetimi Kitaplık'ta devam eder",
   "Focus {completed}/{total}": "Odak {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Her fotoğrafı kameranın odaklandığı yerde %100 göster",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Serilerindeki en iyi fotoğraftan daha az keskin olan veya hiçbir yeri keskin olmayan fotoğrafları gösterir. Fotoğraflar denetlendikçe görünür.",

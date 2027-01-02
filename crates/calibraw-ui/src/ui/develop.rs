@@ -6,9 +6,9 @@ use crate::i18n::tr;
 use crate::photo_label::photo_name;
 use crate::ui::library::photo_actions_menu;
 use crate::ui::library::{
-    apply_library_action, current_photo_asset, paint_copy_badge, paint_edit_badge,
-    paint_glyph_badge, paint_label_strip, paint_review_badge, shown_document_id, take_review_key,
-    BadgeSlots, Corner, EditBadge, FilmstripItem, LibraryAsset, LibraryAssetId, BADGE_EDGE,
+    apply_library_action, paint_copy_badge, paint_edit_badge, paint_glyph_badge, paint_label_strip,
+    paint_review_badge, shown_document_id, shown_photo_asset, take_review_key, BadgeSlots, Corner,
+    EditBadge, FilmstripItem, LibraryAsset, LibraryAssetId, LibraryState, BADGE_EDGE,
     MIN_BADGE_TILE_WIDTH,
 };
 use crate::ui::swipe::Swipe;
@@ -31,6 +31,9 @@ const FILMSTRIP_GAP: f32 = 8.0;
 /// Corner radius of a filmstrip thumbnail, in points.
 const FILMSTRIP_THUMBNAIL_RADIUS: f32 = 6.0;
 const FILMSTRIP_PRELOAD_POINTS: f32 = 360.0;
+/// How close to the filmstrip's ends, in points, the open photo may stay when
+/// the photos around it change: about a landscape thumbnail.
+const FILMSTRIP_OPEN_PHOTO_MARGIN: f32 = 96.0;
 const FILMSTRIP_HOVER_ANIMATION_SECONDS: f32 = 0.18;
 /// The name strip shown over a hovered thumbnail: its height, opacity, text
 /// size and side padding.
@@ -38,6 +41,73 @@ const FILMSTRIP_NAME_STRIP_HEIGHT: f32 = 16.0;
 const FILMSTRIP_NAME_STRIP_ALPHA: u8 = 170;
 const FILMSTRIP_NAME_SIZE: f32 = 10.0;
 const FILMSTRIP_NAME_PADDING: f32 = 4.0;
+
+/// A photo's place in the filmstrip: how many photos come before it, and
+/// where it begins in the strip, in points.
+#[derive(Clone, Copy)]
+struct FilmstripPlace {
+    position: usize,
+    start: f32,
+}
+
+/// Where the filmstrip is scrolled, and what keeps it there while its photos
+/// change.
+#[derive(Default)]
+pub(crate) struct FilmstripScroll {
+    /// The open photo the filmstrip last scrolled to, so it centres each newly
+    /// opened photo once.
+    centered: Option<LibraryAssetId>,
+    /// The photos in view when it last drew.
+    in_view: Vec<(LibraryAssetId, FilmstripPlace)>,
+    /// The scroll offset it was left at, in points.
+    offset: f32,
+    /// How wide the strip showed, in points.
+    width: f32,
+}
+
+impl FilmstripScroll {
+    /// The offset that leaves what was in view at its place on screen once
+    /// filters, sorting, a new review or a loaded thumbnail moved photos to
+    /// the places `place_of` tells: the open photo, or scrolled away from it
+    /// most of the others. The filmstrip centres the open photo again when a
+    /// move leaves it at an end, with its neighbours out of view, and when
+    /// nothing that was in view is left.
+    fn offset_after_change(
+        &mut self,
+        open: Option<&LibraryAssetId>,
+        place_of: impl Fn(&LibraryAssetId) -> Option<FilmstripPlace>,
+    ) -> Option<f32> {
+        let in_view = std::mem::take(&mut self.in_view);
+        let open = in_view
+            .iter()
+            .find(|(photo, _)| Some(photo) == open)
+            .and_then(|(photo, before)| Some((before, place_of(photo)?)));
+        let shift = match open {
+            Some((before, now)) => Some(now.start - before.start),
+            None => {
+                // The median, which one photo sorted elsewhere does not move.
+                let mut shifts: Vec<f32> = in_view
+                    .iter()
+                    .filter_map(|(photo, before)| Some(place_of(photo)?.start - before.start))
+                    .collect();
+                shifts.sort_by(f32::total_cmp);
+                shifts.get(shifts.len() / 2).copied()
+            }
+        };
+        let left_at_end = open.is_some_and(|(before, now)| {
+            let on_screen = before.start - self.offset;
+            let end = self.width - 2.0 * FILMSTRIP_OPEN_PHOTO_MARGIN;
+            now.position != before.position
+                && !(FILMSTRIP_OPEN_PHOTO_MARGIN..=end).contains(&on_screen)
+        });
+        if left_at_end || shift.is_none() && !in_view.is_empty() {
+            self.centered = None;
+        }
+        shift
+            .filter(|shift| *shift != 0.0)
+            .map(|shift| (self.offset + shift).max(0.0))
+    }
+}
 
 pub(crate) struct Develop;
 
@@ -65,25 +135,37 @@ pub(crate) fn open_adjacent_photo(
     forward: bool,
     frame: &eframe::Frame,
 ) {
-    // The media-library photo the platform is still handing over, which
-    // the next tap or swipe replaces, comes before any load.
-    let shown = match &app.android.library_open {
-        Some(open) => {
-            let photo = open.next.as_ref().unwrap_or(&open.requested);
-            Some(LibraryAssetId::Android {
-                raw_uri: photo.raw_uri.clone(),
-                copy: photo.copy,
-            })
-        }
-        None => shown_document_id(app),
-    };
-    let Some(shown) = shown else {
+    let Some(place) = shown_document_id(app).and_then(|shown| app.library.place_of(&shown)) else {
         return;
     };
-    // Cloned to let go of the library before the photo opens.
-    if let Some(asset) = app.library.adjacent_library_asset(&shown, forward).cloned() {
+    let neighbour = if forward { place.next } else { place.previous };
+    if let Some(asset) = neighbour {
         open_library_asset(ctx, app, asset, frame);
     }
+}
+
+/// Runs `review`, which changes the review of photos and returns whether it
+/// did, then goes on from the photo shown, open or opening, as the library
+/// grid does from its active photo: to the next photo with `advance`, and to a
+/// neighbour when the filters hide it now. With none left it stays open.
+/// Returns whether another photo opens.
+pub(crate) fn review_then_move_on(
+    ctx: &egui::Context,
+    app: &mut CalibRawApp,
+    advance: bool,
+    frame: &eframe::Frame,
+    review: impl FnOnce(&mut CalibRawApp) -> bool,
+) -> bool {
+    let place = shown_document_id(app).and_then(|shown| app.library.place_of(&shown));
+    if !review(app) {
+        return false;
+    }
+    let next = place.and_then(|place| app.library.photo_after_review(place, advance));
+    let moves_on = next.is_some();
+    if let Some(asset) = next {
+        open_library_asset(ctx, app, asset, frame);
+    }
+    moves_on
 }
 
 /// Opens the photo that a `swipe` across the photo asks for, on phones and
@@ -116,20 +198,6 @@ fn open_library_asset(
 }
 
 impl Develop {
-    /// The previous and next photo keys (← and → by default) open those
-    /// photos; rating and flag keys change the open photo, and with Shift also
-    /// open the next one. The clipping key (J) shows or hides both clipping
-    /// indicators, the focus key (K) the focus, the backdrop key (B) switches to the next preview
-    /// background, the Compare key (`\`) switches Compare on or off, and
-    /// the layout keys (Y, Shift+Y, Alt+Y) show Side by side, Split view and
-    /// Side by side top and bottom, or switch Compare off again. In Retouch,
-    /// the next-source key (`/`) makes the latest Clone or Heal stroke again
-    /// from the next source found for it. In Crop, the overlay keys (O and
-    /// Shift+O) show the next overlay over the crop and turn it. The Full
-    /// screen key (F) turns Full screen on or off, and Escape ends it. While
-    /// a brush is in use, the brush keys (`[`, `]` and Shift with them) and
-    /// the digits change its size, feather and opacity in place of the rating
-    /// keys.
     /// A controller's triggers open the previous and next photo wherever the
     /// focus is, unless a text field, dialog or menu has the keyboard.
     pub(crate) fn handle_gamepad_commands(
@@ -147,6 +215,21 @@ impl Develop {
         }
     }
 
+    /// The previous and next photo keys (← and → by default) open those
+    /// photos; rating, flag and label keys change the open photo, or the one
+    /// opening, and open the next one with Shift or when the filters hide it
+    /// now ([`review_then_move_on`]). The clipping key (J) shows or hides both clipping
+    /// indicators, the focus key (K) the focus, the backdrop key (B) switches to the next preview
+    /// background, the Compare key (`\`) switches Compare on or off, and
+    /// the layout keys (Y, Shift+Y, Alt+Y) show Side by side, Split view and
+    /// Side by side top and bottom, or switch Compare off again. In Retouch,
+    /// the next-source key (`/`) makes the latest Clone or Heal stroke again
+    /// from the next source found for it. In Crop, the overlay keys (O and
+    /// Shift+O) show the next overlay over the crop and turn it. The Full
+    /// screen key (F) turns Full screen on or off, and Escape ends it. While
+    /// a brush is in use, the brush keys (`[`, `]` and Shift with them) and
+    /// the digits change its size, feather and opacity in place of the rating
+    /// keys.
     pub(crate) fn handle_shortcuts(
         context: &egui::Context,
         app: &mut CalibRawApp,
@@ -172,13 +255,18 @@ impl Develop {
             return;
         }
 
-        if let Some(key) = take_review_key(context, &app.preferences.shortcuts, focus) {
-            if let Some(asset) = current_photo_asset(app) {
-                app.review_photos_from_keyboard(vec![asset], key.change);
-                if key.advance {
-                    open_adjacent_photo(context, app, true, frame);
-                }
+        // Every press counts, also several in one slow frame: each can open
+        // the photo that the next one changes.
+        let mut reviewed = false;
+        while let Some(key) = take_review_key(context, &app.preferences.shortcuts, focus) {
+            reviewed = true;
+            if let Some(asset) = shown_photo_asset(app) {
+                review_then_move_on(context, app, key.advance, frame, |app| {
+                    app.review_photos_from_keyboard(vec![asset], key.change)
+                });
             }
+        }
+        if reviewed {
             return;
         }
 
@@ -372,17 +460,71 @@ impl Develop {
     }
 }
 
+/// What the filmstrip shows without photos: that the folder has none, or why
+/// none match and the way out the library offers. `reading` says that photos
+/// the filters cannot judge yet are being read.
+fn show_filmstrip_without_photos(ui: &mut Ui, app: &mut CalibRawApp, reading: bool) {
+    let text = |text: &str, ui: &Ui| {
+        egui::RichText::new(text)
+            .small()
+            .color(ui.visuals().weak_text_color())
+    };
+    if !app.library.has_photos() {
+        let message = text(tr("No photos in the active folder"), ui);
+        ui.centered_and_justified(|ui| ui.label(message));
+        return;
+    }
+    let message = text(
+        if reading {
+            tr("Loading photos…")
+        } else if app.library.filters_wait_for_focus() {
+            tr("The focus check continues in the Library")
+        } else {
+            tr("No matching photos")
+        },
+        ui,
+    );
+    let clear = tr("Clear search & filters");
+    let gap = moduwu_design::SPACE_MD;
+    let message_width = egui::WidgetText::from(message.clone())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Small,
+        )
+        .size()
+        .x
+        .ceil();
+    let clear_width = moduwu_design::labelled_icon_button_width(ui, clear);
+    let strip = ui.available_rect_before_wrap();
+    let width = (message_width + gap + clear_width).min(strip.width());
+    let row = egui::Rect::from_center_size(strip.center(), egui::vec2(width, strip.height()));
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(row)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    row.spacing_mut().item_spacing.x = gap;
+    let clear = moduwu_design::large_labelled_icon_button(
+        &mut row,
+        moduwu_design::ButtonKind::Secondary,
+        None,
+        clear,
+        Some(clear_width),
+    );
+    row.add(egui::Label::new(message).truncate());
+    if clear.clicked() {
+        app.library.clear_search_and_filters();
+    }
+}
+
 fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::Frame) {
-    let filmstrip = app.library.filmstrip_entry_indices();
+    let reading = app.library.read_for_filters();
+    let filmstrip = app.library.visible_entry_indices();
     let count = filmstrip.len();
     if count == 0 {
-        ui.centered_and_justified(|ui| {
-            ui.label(
-                egui::RichText::new(tr("No photos in the active folder"))
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        });
+        show_filmstrip_without_photos(ui, app, reading);
         return;
     }
 
@@ -392,17 +534,6 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
         .compare
         .reference()
         .map(|reference| reference.asset().clone());
-    let center_request = active_id.as_ref().and_then(|id| {
-        if app.develop_ui.filmstrip_centered.as_ref() == Some(id) {
-            None
-        } else {
-            app.library
-                .filmstrip_index(id)
-                .and_then(|index| filmstrip.binary_search(&index).ok())
-                .map(|position| (position, id.clone()))
-        }
-    });
-    let mut centered_id = None;
     let mut open_asset = None;
     let mut library_action = None;
     let mut compare_action = None;
@@ -422,6 +553,25 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
     let ring_room = f32::from(FILMSTRIP_RING_ROOM);
     cards_width = (cards_width - FILMSTRIP_GAP).max(0.0) + 2.0 * ring_room;
 
+    let position_of = |library: &LibraryState, photo: &LibraryAssetId| {
+        let index = library.filmstrip_index(photo)?;
+        filmstrip.binary_search(&index).ok()
+    };
+    let mut scroll = std::mem::take(&mut app.develop_ui.filmstrip_scroll);
+    let kept_offset = scroll.offset_after_change(active_id.as_ref(), |photo| {
+        let position = position_of(&app.library, photo)?;
+        let (start, _) = filmstrip_cards[position];
+        Some(FilmstripPlace { position, start })
+    });
+    let active_position = active_id
+        .as_ref()
+        .and_then(|id| Some((position_of(&app.library, id)?, id.clone())));
+    if active_position.is_none() {
+        // Hidden by the filters: centred once it shows again.
+        scroll.centered = None;
+    }
+    let center_request = active_position.filter(|(_, id)| scroll.centered.as_ref() != Some(id));
+
     ui.scope(|ui| {
         ui.style_mut().always_scroll_the_only_direction = true;
         // A thin floating bar, so the thumbnails keep the strip's height;
@@ -433,7 +583,11 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
             ..egui::style::ScrollStyle::thin()
         };
 
-        egui::ScrollArea::horizontal()
+        let mut scroll_area = egui::ScrollArea::horizontal();
+        if let Some(offset) = kept_offset {
+            scroll_area = scroll_area.horizontal_scroll_offset(offset);
+        }
+        let output = scroll_area
             .scroll_source(egui::scroll_area::ScrollSource::default())
             .wheel_scroll_multiplier(egui::vec2(1.35, 1.0))
             .id_salt("develop-filmstrip-scroll")
@@ -455,7 +609,7 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                     let active_rect =
                         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, card_height));
                     ui.scroll_to_rect(active_rect, Some(egui::Align::Center));
-                    centered_id = Some(id.clone());
+                    scroll.centered = Some(id.clone());
                     protected_indices.insert(index);
                     app.library.touch_and_request_thumbnail(index, ui.ctx());
                     ui.ctx().request_repaint();
@@ -489,6 +643,16 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                     let rect =
                         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, card_height));
                     let active = active_id.as_ref() == Some(&item.asset.id);
+                    if viewport.x_range().intersects(egui::Rangef::new(
+                        items_origin_in_content + offset,
+                        items_origin_in_content + offset + width,
+                    )) {
+                        let place = FilmstripPlace {
+                            position,
+                            start: offset,
+                        };
+                        scroll.in_view.push((item.asset.id.clone(), place));
+                    }
                     let reference = reference.as_ref() == Some(&item.asset.id);
                     let always_name = app.preferences.always_show_thumbnail_details;
                     let response =
@@ -516,11 +680,10 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                     });
                 }
             });
+        scroll.offset = output.state.offset.x;
+        scroll.width = output.inner_rect.width();
     });
-
-    if let Some(id) = centered_id {
-        app.develop_ui.filmstrip_centered = Some(id);
-    }
+    app.develop_ui.filmstrip_scroll = scroll;
 
     app.library.evict_old_textures(&protected_indices);
 

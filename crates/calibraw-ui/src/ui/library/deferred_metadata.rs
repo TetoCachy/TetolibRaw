@@ -62,7 +62,7 @@ impl PhotoXmp {
         }
     }
 
-    const fn is_unread(&self) -> bool {
+    pub(in crate::ui::library) const fn is_unread(&self) -> bool {
         matches!(self, Self::Unread(_))
     }
 }

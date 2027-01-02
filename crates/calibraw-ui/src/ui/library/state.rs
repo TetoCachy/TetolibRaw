@@ -9,8 +9,8 @@ mod selection;
 
 pub(super) use grid_anchor::{GridAnchor, GridPass};
 pub(crate) use hdd_mode::HddMode;
-pub(crate) use reviews::ReviewSave;
 pub(super) use reviews::ReviewWriter;
+pub(crate) use reviews::{FinishedReviewSaves, ReviewSave};
 pub(super) use selection::LibrarySelection;
 
 /// Library settings restored from the persisted performance settings.
@@ -54,6 +54,17 @@ fn apply_rendered_thumbnail_limit(active_workers: usize) {
     calibraw_core::thumbnail_cache::set_rendered_thumbnail_worker_limit(
         active_workers.min(MAX_RENDERED_THUMBNAIL_WORKERS),
     );
+}
+
+/// A photo's place in the grid's order, noted before its review changes, which
+/// can re-sort the photos or hide it behind a filter.
+pub(crate) struct PhotoPlace {
+    photo: LibraryAssetId,
+    /// Whether the filters show the photo. Hidden, it still has the place it
+    /// sorts to.
+    shown: bool,
+    pub(crate) previous: Option<LibraryAsset>,
+    pub(crate) next: Option<LibraryAsset>,
 }
 
 impl LibraryState {
@@ -345,21 +356,67 @@ impl LibraryState {
         !library_search_terms(&self.search_query).is_empty()
     }
 
-    /// Entry indices the grid shows, ascending.
-    pub(super) fn visible_entry_indices(&self) -> Vec<usize> {
+    /// Shows every photo of the folder again.
+    pub(crate) fn clear_search_and_filters(&mut self) {
+        self.clear_search();
+        self.photo_filter = LibraryPhotoFilter::default();
+    }
+
+    /// Whether the folder has photos, which the search and filters may hide.
+    pub(crate) fn has_photos(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
+    /// Entry indices the grid and the filmstrip show, ascending.
+    pub(crate) fn visible_entry_indices(&self) -> Vec<usize> {
         let terms = library_search_terms(&self.search_query);
         self.entries
             .iter()
             .enumerate()
-            .filter_map(|(index, entry)| {
-                (library_filename_matches(&entry.asset.display_name, &terms)
-                    && self
-                        .photo_filter
-                        .matches(&entry.asset.metadata, entry.focus.verdict())
-                    && !self.hides_raw_companion(&entry.asset.id))
-                .then_some(index)
-            })
+            .filter_map(|(index, entry)| self.shows_entry(entry, &terms).then_some(index))
             .collect()
+    }
+
+    /// Whether the search for `terms` and the filters show `entry`.
+    fn shows_entry(&self, entry: &LibraryEntry, terms: &[String]) -> bool {
+        library_filename_matches(&entry.lowercase_name, terms)
+            && self
+                .photo_filter
+                .matches(&entry.asset.metadata, entry.focus.verdict())
+            && !self.hides_raw_companion(&entry.asset.id)
+    }
+
+    /// Whether the grid and the filmstrip show `photo`.
+    pub(crate) fn shows_photo(&self, photo: &LibraryAssetId) -> bool {
+        let terms = library_search_terms(&self.search_query);
+        self.filmstrip_index(photo)
+            .is_some_and(|index| self.shows_entry(&self.entries[index], &terms))
+    }
+
+    /// Entry indices of the photos that the filters may show once the
+    /// thumbnail workers have read them in this scan.
+    pub(super) fn unread_entry_indices(&self) -> Vec<usize> {
+        // Nobody reads them without the workers.
+        if !self.photo_filter.active() || self.request_sender.is_none() {
+            return Vec::new();
+        }
+        let terms = library_search_terms(&self.search_query);
+        let unread = |entry: &LibraryEntry| {
+            entry.thumbnail_loads_received == 0
+                && self.photo_filter.waits_for(&entry.asset.metadata)
+                && library_filename_matches(&entry.lowercase_name, &terms)
+                && !self.hides_raw_companion(&entry.asset.id)
+        };
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| unread(entry).then_some(index))
+            .collect()
+    }
+
+    /// Whether the filters wait for the focus of photos not checked yet.
+    pub(crate) fn filters_wait_for_focus(&self) -> bool {
+        self.photo_filter.possibly_soft() && self.focus_progress(false).is_some()
     }
 
     /// The cameras or lenses the photos name, for their filter to offer;
@@ -373,31 +430,37 @@ impl LibraryState {
         names.into_iter().cloned().collect()
     }
 
-    /// The photo before or after `asset` in the library grid's order, which
-    /// may hide `asset` itself.
-    pub(crate) fn adjacent_library_asset(
-        &self,
-        asset: &LibraryAssetId,
-        forward: bool,
-    ) -> Option<&LibraryAsset> {
-        let current_index = self.filmstrip_index(asset)?;
-        let visible_indices = self.visible_entry_indices();
-        let target_position = match visible_indices.binary_search(&current_index) {
-            Ok(position) if forward => position.checked_add(1),
-            Ok(position) => position.checked_sub(1),
-            Err(position) if forward => Some(position),
-            Err(position) => position.checked_sub(1),
-        }?;
-        let target_index = *visible_indices.get(target_position)?;
-        Some(&self.entries.get(target_index)?.asset)
+    /// Where `photo` is in the grid's order; `None` when the library does not
+    /// have it.
+    pub(crate) fn place_of(&self, photo: &LibraryAssetId) -> Option<PhotoPlace> {
+        let index = self.filmstrip_index(photo)?;
+        let visible = self.visible_entry_indices();
+        let (before, after) = match visible.binary_search(&index) {
+            Ok(position) => (position, position + 1),
+            Err(position) => (position, position),
+        };
+        let asset = |position: usize| Some(self.entries[*visible.get(position)?].asset.clone());
+        Some(PhotoPlace {
+            photo: photo.clone(),
+            shown: before != after,
+            previous: before.checked_sub(1).and_then(asset),
+            next: asset(after),
+        })
     }
 
-    /// Entry indices in filmstrip order: every photo, with RAW+JPEG pairs
-    /// stacked like the library grid.
-    pub(crate) fn filmstrip_entry_indices(&self) -> Vec<usize> {
-        (0..self.entries.len())
-            .filter(|index| !self.hides_raw_companion(&self.entries[*index].asset.id))
-            .collect()
+    /// The photo to go on to once the photo at `place` has a new review: the
+    /// next one with `advance`, and a neighbour, rather the next one, when
+    /// the filters hide the photo now.
+    pub(crate) fn photo_after_review(
+        &self,
+        place: PhotoPlace,
+        advance: bool,
+    ) -> Option<LibraryAsset> {
+        let hidden = place.shown && !self.shows_photo(&place.photo);
+        if !advance && !hidden {
+            return None;
+        }
+        place.next.or(place.previous.filter(|_| hidden))
     }
 
     pub(crate) fn filmstrip_item_aspect(&self, index: usize) -> f32 {
@@ -756,10 +819,7 @@ pub(super) fn library_search_terms(query: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn library_filename_matches(display_name: &str, terms: &[String]) -> bool {
-    if terms.is_empty() {
-        return true;
-    }
-    let display_name = display_name.to_lowercase();
-    terms.iter().any(|term| display_name.contains(term))
+/// Whether a file name, in lower case, matches one of the `terms` of a search.
+fn library_filename_matches(lowercase_name: &str, terms: &[String]) -> bool {
+    terms.is_empty() || terms.iter().any(|term| lowercase_name.contains(term))
 }

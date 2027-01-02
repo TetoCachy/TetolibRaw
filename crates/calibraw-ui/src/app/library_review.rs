@@ -2,10 +2,32 @@
 
 use super::error_dialogs::ErrorKind;
 use super::CalibRawApp;
+use crate::i18n::tr;
 use crate::sidecar::{OpenPhotoReview, PhotoReview, SidecarTarget};
-use crate::ui::library::{LibraryAsset, ReviewChange, ReviewFeedback, ReviewSave};
+use crate::ui::library::{
+    FinishedReviewSaves, LibraryAsset, LibraryAssetId, ReviewChange, ReviewFeedback, ReviewSave,
+};
 
 impl CalibRawApp {
+    /// Whether a change to the review of `assets` has to wait, and says so: a
+    /// media-library photo among them is loading. Its save would rewrite the
+    /// sidecar whole while the photo opens with the edits it held before, and
+    /// one of the two would be lost.
+    pub(crate) fn review_waits_for_open(&mut self, assets: &[LibraryAsset]) -> bool {
+        let loading = self
+            .develop
+            .running_load
+            .as_ref()
+            .map(|load| load.target())
+            .filter(|target| matches!(target, SidecarTarget::Android(_)))
+            .map(LibraryAssetId::from);
+        let waits = loading.is_some_and(|loading| assets.iter().any(|asset| asset.id == loading));
+        if waits {
+            self.announce(tr("Wait for the current photo to finish opening.").to_owned());
+        }
+        waits
+    }
+
     /// Applies `change` to each photo. The open photo changes through its
     /// document, so its next save keeps the review; the others are saved in
     /// the background. Returns the result when there is one photo.
@@ -55,25 +77,28 @@ impl CalibRawApp {
     }
 
     /// [`Self::review_photos`] for a rating or flag key, confirmed briefly
-    /// on screen because the key gives no other sign of what it did.
+    /// on screen because the key gives no other sign of what it did. Returns
+    /// whether it changed any photo.
     pub(crate) fn review_photos_from_keyboard(
         &mut self,
         assets: Vec<LibraryAsset>,
         change: ReviewChange,
-    ) {
+    ) -> bool {
         let count = assets.len();
-        if count == 0 {
-            return;
+        if count == 0 || self.review_waits_for_open(&assets) {
+            return false;
         }
         let result = self.review_photos(assets, change);
         let now = self.egui_ctx.input(|input| input.time);
         self.ui.review_feedback = Some(ReviewFeedback::new(change, count, result, now));
+        true
     }
 
     /// Lets queued ratings reach their sidecars before the app closes; no
     /// dialog can show any more, so failures are logged.
     pub(in crate::app) fn finish_library_review_saves_on_exit(&mut self) {
-        for failure in self.library.finish_review_saves(review_save_deadline()) {
+        let finished = self.library.finish_review_saves(review_save_deadline());
+        for failure in finished.failures {
             log::error!("{}: {failure}", ErrorKind::PhotoReview.title());
         }
     }
@@ -82,19 +107,37 @@ impl CalibRawApp {
     /// or writes them: a media-library rating rewrites the whole sidecar, so
     /// a paste or an opened document racing it would lose one of the two.
     pub(crate) fn settle_library_review_saves(&mut self) {
-        if !self.library.review_saves_pending() {
-            return;
-        }
-        let failures = self.library.finish_review_saves(review_save_deadline());
-        if !failures.is_empty() {
-            self.report_error(ErrorKind::PhotoReview, failures.join("\n"));
+        if self.library.review_saves_pending() {
+            let finished = self.library.finish_review_saves(review_save_deadline());
+            self.take_finished_review_saves(finished);
         }
     }
 
     pub(in crate::app) fn poll_library_review_saves(&mut self) {
-        let failures = self.library.poll_review_saves();
-        if !failures.is_empty() {
-            self.report_error(ErrorKind::PhotoReview, failures.join("\n"));
+        let finished = self.library.poll_review_saves();
+        self.take_finished_review_saves(finished);
+    }
+
+    /// The open folder photo shows the review its sidecar holds now, and one
+    /// that is loading keeps it for when it has opened, as the load may have
+    /// read the sidecar before the save.
+    fn take_finished_review_saves(&mut self, finished: FinishedReviewSaves) {
+        for (photo, review) in finished.reviews {
+            match (
+                &mut self.develop.running_load,
+                &self.persistence.sidecar_target,
+            ) {
+                (Some(load), _) => load.note_saved_review(&photo, review),
+                (None, Some(open @ SidecarTarget::Desktop(_)))
+                    if LibraryAssetId::from(open) == photo =>
+                {
+                    self.develop.review = review;
+                }
+                _ => {}
+            }
+        }
+        if !finished.failures.is_empty() {
+            self.report_error(ErrorKind::PhotoReview, finished.failures.join("\n"));
         }
     }
 }

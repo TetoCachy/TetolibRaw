@@ -2860,6 +2860,7 @@
   "Focus point": "Punkt ostrości",
   "Could not read this photo: {error}": "Nie udało się odczytać tego zdjęcia: {error}",
   "Checking the focus…": "Sprawdzanie ostrości…",
+  "The focus check continues in the Library": "Sprawdzanie ostrości jest kontynuowane w Bibliotece",
   "Focus {completed}/{total}": "Ostrość {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Pokaż każde zdjęcie w 100% tam, gdzie aparat ustawił ostrość",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Pokazuje zdjęcia mniej ostre niż najlepsze z ich serii albo nigdzie nieostre. Zdjęcia pojawiają się w miarę sprawdzania.",

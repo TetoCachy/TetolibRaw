@@ -226,10 +226,7 @@ impl Library {
             show_library_loading_state(ui, tr("Loading photos…"));
         } else if app.library.catalog_ready && app.library.entries.is_empty() {
             empty_adds_photos = show_folder_without_photos(ui, app, frame);
-        } else if visible.is_empty()
-            && app.library.photo_filter.possibly_soft()
-            && app.library.focus_progress(false).is_some()
-        {
+        } else if visible.is_empty() && app.library.filters_wait_for_focus() {
             // None found yet.
             show_library_loading_state(ui, tr("Checking the focus…"));
         } else if visible.is_empty() {
@@ -241,8 +238,7 @@ impl Library {
             )
             .is_some_and(|response| response.clicked())
             {
-                app.library.clear_search();
-                app.library.photo_filter = LibraryPhotoFilter::default();
+                app.library.clear_search_and_filters();
             }
         } else {
             let clearance = if caps.has_media_library() && !app.library.is_selecting() {

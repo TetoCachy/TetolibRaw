@@ -13,9 +13,6 @@ impl LibraryState {
     pub(crate) fn touch_and_request_thumbnail(&mut self, index: usize, context: &egui::Context) {
         self.restore_resident_thumbnail_texture(index, context);
 
-        let generation = self.generation.load(Ordering::Acquire);
-        let request_sender = self.request_sender.clone();
-
         let Some(entry) = self.entries.get_mut(index) else {
             return;
         };
@@ -33,6 +30,15 @@ impl LibraryState {
             entry.thumbnail_error = None;
             entry.thumbnail_retry_after = None;
         }
+        self.request_thumbnail(index);
+    }
+
+    /// Asks the workers for the thumbnail of the entry at `index`, which also
+    /// reads what the scan left to them, ahead of their own pass.
+    fn request_thumbnail(&mut self, index: usize) {
+        let generation = self.generation.load(Ordering::Acquire);
+        let request_sender = self.request_sender.clone();
+        let entry = &mut self.entries[index];
         let request = ThumbnailRequest {
             generation,
             asset_id: entry.asset.id.clone(),
@@ -45,6 +51,28 @@ impl LibraryState {
         {
             entry.thumbnail_queued = true;
         }
+    }
+
+    /// Reads a few of the photos the filters cannot judge yet, for the
+    /// filmstrip: the workers' own pass waits while Develop is open. Returns
+    /// whether some are left.
+    pub(crate) fn read_for_filters(&mut self) -> bool {
+        let unread = self.unread_entry_indices();
+        let queued = unread
+            .iter()
+            .filter(|&&index| self.entries[index].thumbnail_queued)
+            .count();
+        let free = FILTER_READS_IN_FLIGHT.saturating_sub(queued);
+        let next: Vec<usize> = unread
+            .iter()
+            .copied()
+            .filter(|&index| !self.entries[index].thumbnail_queued)
+            .take(free)
+            .collect();
+        for index in next {
+            self.request_thumbnail(index);
+        }
+        !unread.is_empty()
     }
 
     pub(super) fn restore_resident_thumbnail_texture(
@@ -272,6 +300,7 @@ impl LibraryState {
 pub(super) fn new_library_entry(asset: LibraryAsset) -> LibraryEntry {
     let layout_size = Some(asset.metadata.dimensions_hint.unwrap_or([3, 2]));
     LibraryEntry {
+        lowercase_name: asset.display_name.to_lowercase(),
         asset,
         texture: None,
         resident_thumbnail: None,
@@ -300,7 +329,7 @@ pub(super) fn compare_library_entries(
     right: &LibraryEntry,
     sort_order: LibrarySortOrder,
 ) -> CmpOrdering {
-    let name_order = compare_library_names(&left.asset, &right.asset);
+    let name_order = compare_library_names(left, right);
     let (left_metadata, right_metadata) = (&left.asset.metadata, &right.asset.metadata);
     let ascending = match sort_order.key {
         // The date the photo was taken, not the file's: a photo keeps its
@@ -335,12 +364,11 @@ pub(super) fn compare_library_entries(
     }
 }
 
-pub(super) fn compare_library_names(left: &LibraryAsset, right: &LibraryAsset) -> CmpOrdering {
-    left.display_name
-        .to_lowercase()
-        .cmp(&right.display_name.to_lowercase())
-        .then_with(|| left.display_path.cmp(&right.display_path))
-        .then_with(|| left.id.cmp(&right.id))
+fn compare_library_names(left: &LibraryEntry, right: &LibraryEntry) -> CmpOrdering {
+    left.lowercase_name
+        .cmp(&right.lowercase_name)
+        .then_with(|| left.asset.display_path.cmp(&right.asset.display_path))
+        .then_with(|| left.asset.id.cmp(&right.asset.id))
 }
 
 pub(super) fn make_resident_thumbnail(thumbnail: &RawThumbnail) -> RawThumbnail {

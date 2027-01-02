@@ -808,6 +808,9 @@ pub(crate) struct RunningLoad {
     /// Opened for a batch export or a library AI-mask refresh, which wait
     /// for it, so a user's open does not replace it.
     background: bool,
+    /// The review saved for the document since, which the worker may have
+    /// read too early to see.
+    saved_review: Option<crate::sidecar::PhotoReview>,
 }
 
 impl RunningLoad {
@@ -823,6 +826,7 @@ impl RunningLoad {
             cancelled: Arc::clone(&cancelled),
             target,
             background,
+            saved_review: None,
         };
         (load, cancelled)
     }
@@ -837,6 +841,21 @@ impl RunningLoad {
 
     pub(super) fn background(&self) -> bool {
         self.background
+    }
+
+    /// Keeps the review saved for `photo` if it is the document being opened.
+    pub(super) fn note_saved_review(
+        &mut self,
+        photo: &crate::ui::library::LibraryAssetId,
+        review: crate::sidecar::PhotoReview,
+    ) {
+        if crate::ui::library::LibraryAssetId::from(&self.target) == *photo {
+            self.saved_review = Some(review);
+        }
+    }
+
+    pub(super) fn saved_review(&self) -> Option<crate::sidecar::PhotoReview> {
+        self.saved_review
     }
 }
 
@@ -999,9 +1018,7 @@ pub(crate) struct DevelopUiState {
     pub(crate) tone_curve_overlay: ToneCurveOverlay,
     pub(crate) loading_thumbnail: DevelopLoadingThumbnailState,
     pub(crate) filmstrip_open: bool,
-    /// The photo the filmstrip last scrolled to, so it centres each newly
-    /// opened photo once.
-    pub(crate) filmstrip_centered: Option<crate::ui::library::LibraryAssetId>,
+    pub(crate) filmstrip_scroll: crate::ui::develop::FilmstripScroll,
     /// Whether the Develop tool surface is shown. Selecting the active sidebar
     /// tab again toggles it; selecting another tab opens it.
     pub(crate) sidebar_open: bool,

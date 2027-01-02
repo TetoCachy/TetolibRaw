@@ -37,8 +37,8 @@ use crate::pipeline::{
 };
 use crate::platform::PlatformCaps;
 use crate::sidecar::{
-    BatchAiDenoise, BatchEdit, BatchLens, BatchRotation, ColorLabel, PhotoFile, PhotoFlag,
-    PhotoReview, SidecarTarget, ToneShift,
+    BatchAiDenoise, BatchEdit, BatchLens, BatchRotation, ColorLabel, LibraryPhoto, PhotoFile,
+    PhotoFlag, PhotoReview, SidecarTarget, ToneShift,
 };
 use crate::ui::develop_viewport::SheetSize;
 use crate::ui::library::LibraryView;
@@ -249,9 +249,12 @@ enum Setup {
     /// open, which closes the one that is open at start.
     PresetGroupOpened,
     PresetCreate,
-    /// A folder of generated photos open in the library, with the filmstrip
-    /// open on one of them. Folders are a desktop library feature.
+    /// A folder of generated photos open in the library, or in docked Develop
+    /// the filmstrip open on one of them.
     PopulatedLibrary,
+    /// The filmstrip of the populated library with a filename search, which
+    /// leaves some photos or none.
+    FilmstripSearch(&'static str),
     /// The populated library's Sort & filter menu tapped open on Color label.
     LibraryFilter,
     /// A labelled library photo's menu, opened by a secondary click, or on a
@@ -445,7 +448,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 143] = [
+const CASES: [Case; 145] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -812,6 +815,20 @@ const CASES: [Case; 143] = [
         document: Document::LandscapeEdited,
         setup: Setup::PopulatedLibrary,
         ..case("filmstrip", AppTab::Develop, SidebarTab::Adjustments)
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::FilmstripSearch("DSC0806, DSC0807"),
+        ..case("filmstrip-search", AppTab::Develop, SidebarTab::Adjustments)
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::FilmstripSearch("IMG_"),
+        ..case(
+            "filmstrip-no-match",
+            AppTab::Develop,
+            SidebarTab::Adjustments,
+        )
     },
     Case {
         document: Document::LandscapeEdited,
@@ -1253,7 +1270,14 @@ impl Case {
         };
         guide
             && match self.setup {
-                Setup::PopulatedLibrary => self.tab == AppTab::Library || caps.has_folders(),
+                Setup::PopulatedLibrary | Setup::FilmstripSearch(_) => {
+                    self.tab == AppTab::Library
+                        || crate::ui::layout::DevelopArrangement::of(
+                            caps,
+                            egui::vec2(size[0] as f32, size[1] as f32),
+                            1.0,
+                        ) == crate::ui::layout::DevelopArrangement::Docked
+                }
                 Setup::LibraryFilter => true,
                 Setup::LibraryPhotoMenu | Setup::LibrarySelectByList | Setup::LibraryBatchEdit => {
                     true
@@ -2023,6 +2047,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         editor.group = "Landscape".to_owned();
                     }
                     Setup::PopulatedLibrary
+                    | Setup::FilmstripSearch(_)
                     | Setup::LibraryFilter
                     | Setup::LibraryPhotoMenu
                     | Setup::LibrarySelecting
@@ -2036,8 +2061,18 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     | Setup::LibraryQuickPreview => {
                         let open_photo = &library_photos[OPEN_LIBRARY_PHOTO];
                         app.develop.current_path = Some(open_photo.clone());
-                        app.persistence.sidecar_target =
-                            Some(SidecarTarget::Desktop(PhotoFile::original(open_photo)));
+                        // The filmstrip marks the open photo, which the media
+                        // library knows by its document.
+                        let media_photo = caps.has_media_library() && case.tab == AppTab::Develop;
+                        app.persistence.sidecar_target = Some(if media_photo {
+                            SidecarTarget::Android(LibraryPhoto {
+                                raw_uri: format!("file://{}", open_photo.display()),
+                                display_name: LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO].0.to_owned(),
+                                copy: None,
+                            })
+                        } else {
+                            SidecarTarget::Desktop(PhotoFile::original(open_photo))
+                        });
                         // Nothing is due, so the case writes no file however
                         // long it takes.
                         app.persistence.sidecar_saved_revision = Some(app.edit_commit_revision());
@@ -2086,7 +2121,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                                     }
                                 })
                                 .collect();
-                            if app.library.filmstrip_entry_indices().len() != library_tiles {
+                            if app.library.visible_entry_indices().len() != library_tiles {
                                 app.library.refresh(&context);
                             }
                         } else if app.library.folder() != Some(library_folder.as_path()) {
@@ -2096,7 +2131,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         for (name, rating, flag, label, edited) in LIBRARY_REVIEWS {
                             let asset = app
                                 .library
-                                .filmstrip_entry_indices()
+                                .visible_entry_indices()
                                 .into_iter()
                                 .filter_map(|index| app.library.filmstrip_item(index))
                                 .find(|item| item.asset.display_name == name)
@@ -2109,6 +2144,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             };
                             app.library.show_saved_review(&asset.id, review);
                             app.library.show_saved_edit_state(&asset.id, edited);
+                        }
+                        if let Setup::FilmstripSearch(names) = case.setup {
+                            names.clone_into(app.library.search_query_mut());
                         }
                         // A tablet shows Folders beside the grid, as a desktop
                         // does; a phone's would cover it.
@@ -2137,7 +2175,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             app.library.select_all();
                         }
                         if case.setup == Setup::LibraryBatchEdit {
-                            let photos = app.library.filmstrip_entry_indices();
+                            let photos = app.library.visible_entry_indices();
                             let photos = photos
                                 .into_iter()
                                 .filter_map(|index| app.library.filmstrip_item(index))
@@ -2155,7 +2193,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             let (open_name, ..) = LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO];
                             let open = app
                                 .library
-                                .filmstrip_entry_indices()
+                                .visible_entry_indices()
                                 .into_iter()
                                 .filter_map(|index| app.library.filmstrip_item(index))
                                 .find(|item| item.asset.display_name == open_name)
@@ -3327,6 +3365,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.develop_ui.sidebar_open = open;
                 }
                 app.library.dismiss_selection_dialog();
+                app.library.clear_search();
                 if matches!(
                     case.setup,
                     Setup::LibrarySelected | Setup::LibraryMergeMenu | Setup::LibraryMerge
@@ -3781,7 +3820,7 @@ fn wait_for_library(
         std::thread::sleep(Duration::from_millis(20));
     }
     let loaded = |app: &CalibRawApp| {
-        let entries = app.library.filmstrip_entry_indices();
+        let entries = app.library.visible_entry_indices();
         entries.len() == count
             && entries.iter().all(|index| {
                 app.library.filmstrip_item(*index).is_some_and(|item| {

@@ -2860,6 +2860,7 @@
   "Focus point": "Fokuspunkt",
   "Could not read this photo: {error}": "Kunne ikke læse dette foto: {error}",
   "Checking the focus…": "Kontrollerer fokus…",
+  "The focus check continues in the Library": "Fokuskontrollen fortsætter i biblioteket",
   "Focus {completed}/{total}": "Fokus {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Vis hvert foto ved 100 % der, hvor kameraet fokuserede",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Viser fotos, der er mindre skarpe end det bedste i deres serie, eller som ikke er skarpe nogen steder. Fotos vises, efterhånden som de er kontrolleret.",

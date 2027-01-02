@@ -2860,6 +2860,7 @@
   "Focus point": "Punct de focalizare",
   "Could not read this photo: {error}": "Nu s-a putut citi această fotografie: {error}",
   "Checking the focus…": "Se verifică focalizarea…",
+  "The focus check continues in the Library": "Verificarea focalizării continuă în Bibliotecă",
   "Focus {completed}/{total}": "Focalizare {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Afișează fiecare fotografie la 100% acolo unde a focalizat aparatul",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Afișează fotografiile mai puțin clare decât cea mai bună din rafala lor sau care nu sunt clare nicăieri. Fotografiile apar pe măsură ce sunt verificate.",

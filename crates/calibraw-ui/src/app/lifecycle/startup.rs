@@ -205,7 +205,7 @@ impl CalibRawApp {
                 },
                 loading_thumbnail: DevelopLoadingThumbnailState::default(),
                 filmstrip_open: performance.develop_filmstrip_open,
-                filmstrip_centered: None,
+                filmstrip_scroll: Default::default(),
                 sidebar_open: true,
                 info_open: false,
                 side_panel_open: performance.develop_side_panel_open,

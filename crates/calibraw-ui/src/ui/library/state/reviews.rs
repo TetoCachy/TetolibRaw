@@ -28,6 +28,16 @@ struct ReviewSaved {
     error: Option<String>,
 }
 
+/// What the worker did since it was last asked.
+#[derive(Default)]
+pub(crate) struct FinishedReviewSaves {
+    /// The photos with no later save waiting, and the review the sidecar of
+    /// each holds now, also after a save that failed.
+    pub(crate) reviews: Vec<(LibraryAssetId, PhotoReview)>,
+    /// The photos that could not be saved, and why.
+    pub(crate) failures: Vec<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct ReviewWriter {
     /// Started with the first save; it ends when this writer is dropped.
@@ -194,16 +204,16 @@ impl LibraryState {
         Ok(())
     }
 
-    /// Shows saved reviews; returns the photos that could not be saved.
-    pub(crate) fn poll_review_saves(&mut self) -> Vec<String> {
-        let mut failures = Vec::new();
+    /// Shows saved reviews and returns them.
+    pub(crate) fn poll_review_saves(&mut self) -> FinishedReviewSaves {
+        let mut finished = FinishedReviewSaves::default();
         let mut resort = false;
         while let Some((_, receiver)) = &self.reviews.worker {
             match receiver.try_recv() {
-                Ok(saved) => resort |= self.settle_review_save(saved, &mut failures),
+                Ok(saved) => resort |= self.settle_review_save(saved, &mut finished),
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.reviews.stopped(&mut failures);
+                    self.reviews.stopped(&mut finished.failures);
                     break;
                 }
             }
@@ -211,14 +221,13 @@ impl LibraryState {
         if resort {
             self.sort_entries();
         }
-        failures
+        finished
     }
 
     /// Waits until every review save has finished or `deadline` passes, so
     /// a sidecar write or an app exit that follows keeps the rating.
-    /// Returns the photos that could not be saved.
-    pub(crate) fn finish_review_saves(&mut self, deadline: Instant) -> Vec<String> {
-        let mut failures = Vec::new();
+    pub(crate) fn finish_review_saves(&mut self, deadline: Instant) -> FinishedReviewSaves {
+        let mut finished = FinishedReviewSaves::default();
         let mut resort = false;
         while !self.reviews.pending.is_empty() {
             let Some((_, receiver)) = &self.reviews.worker else {
@@ -226,16 +235,16 @@ impl LibraryState {
             };
             let wait = deadline.saturating_duration_since(Instant::now());
             match receiver.recv_timeout(wait) {
-                Ok(saved) => resort |= self.settle_review_save(saved, &mut failures),
+                Ok(saved) => resort |= self.settle_review_save(saved, &mut finished),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    failures.push(tr_fmt(
+                    finished.failures.push(tr_fmt(
                         "Ratings of {count} photos were still being saved.",
                         &[("count", &self.reviews.pending.len())],
                     ));
                     break;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.reviews.stopped(&mut failures);
+                    self.reviews.stopped(&mut finished.failures);
                     break;
                 }
             }
@@ -243,7 +252,7 @@ impl LibraryState {
         if resort {
             self.sort_entries();
         }
-        failures
+        finished
     }
 
     /// Whether a review save for the photo is still running, so a review
@@ -252,15 +261,25 @@ impl LibraryState {
         self.reviews.pending.contains_key(asset_id)
     }
 
+    /// The review the library shows for a photo whose save is still running.
+    pub(crate) fn pending_review(&self, asset_id: &LibraryAssetId) -> Option<PhotoReview> {
+        self.review_of(asset_id)
+            .filter(|_| self.review_save_pending(asset_id))
+    }
+
     pub(crate) fn review_saves_pending(&self) -> bool {
         !self.reviews.pending.is_empty()
     }
 
     /// Counts off a finished save and shows its review once its photo has no
     /// later save waiting. Returns whether that changed the sort order.
-    fn settle_review_save(&mut self, saved: ReviewSaved, failures: &mut Vec<String>) -> bool {
+    fn settle_review_save(
+        &mut self,
+        saved: ReviewSaved,
+        finished: &mut FinishedReviewSaves,
+    ) -> bool {
         if let Some(error) = saved.error {
-            failures.push(format!("{}: {error}", saved.photo));
+            finished.failures.push(format!("{}: {error}", saved.photo));
         }
         let last = match self.reviews.pending.get_mut(&saved.asset_id) {
             Some(pending) if *pending > 1 => {
@@ -274,7 +293,11 @@ impl LibraryState {
             }
         };
         match saved.review.filter(|_| last) {
-            Some(review) => self.show_review(&saved.asset_id, review),
+            Some(review) => {
+                let resort = self.show_review(&saved.asset_id, review);
+                finished.reviews.push((saved.asset_id, review));
+                resort
+            }
             None => false,
         }
     }

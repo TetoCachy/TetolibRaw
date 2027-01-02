@@ -2860,6 +2860,7 @@
   "Focus point": "对焦点",
   "Could not read this photo: {error}": "无法读取此照片：{error}",
   "Checking the focus…": "正在检查对焦…",
+  "The focus check continues in the Library": "对焦检查会在图库中继续",
   "Focus {completed}/{total}": "对焦 {completed}/{total}",
   "Show each photo at 100% where the camera focused": "以 100% 显示每张照片的对焦位置",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "显示不如同组连拍中最佳照片清晰，或没有任何清晰部分的照片。照片会在检查后陆续出现。",

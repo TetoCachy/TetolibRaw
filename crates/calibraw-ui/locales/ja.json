@@ -2860,6 +2860,7 @@
   "Focus point": "ピント位置",
   "Could not read this photo: {error}": "この写真を読み取れませんでした：{error}",
   "Checking the focus…": "ピントを確認中…",
+  "The focus check continues in the Library": "ピントの確認はライブラリで続きます",
   "Focus {completed}/{total}": "ピント{completed}/{total}",
   "Show each photo at 100% where the camera focused": "各写真でカメラがピントを合わせた部分を100%で表示",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "連写の中で最も良い写真よりシャープでない写真や、どこもシャープでない写真を表示します。写真は確認が済んだものから表示されます。",

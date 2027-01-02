@@ -2860,6 +2860,7 @@
   "Focus point": "Punto di messa a fuoco",
   "Could not read this photo: {error}": "Impossibile leggere questa foto: {error}",
   "Checking the focus…": "Controllo della messa a fuoco…",
+  "The focus check continues in the Library": "Il controllo della messa a fuoco continua nella Libreria",
   "Focus {completed}/{total}": "Messa a fuoco {completed}/{total}",
   "Show each photo at 100% where the camera focused": "Mostra ogni foto al 100% dove la fotocamera ha messo a fuoco",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "Mostra le foto meno nitide della migliore della loro raffica o non nitide in nessun punto. Le foto compaiono man mano che vengono controllate.",

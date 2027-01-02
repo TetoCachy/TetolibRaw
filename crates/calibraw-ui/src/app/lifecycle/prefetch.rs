@@ -71,18 +71,26 @@ impl CalibRawApp {
             .neighbour_prefetch
             .origin
             .replace(current.clone());
+        let Some(place) = self.library.place_of(&current) else {
+            return;
+        };
+        // A photo the filters hid by its new review, which can also have sorted
+        // it elsewhere, does not tell the direction.
         let browsing_backwards = previous_origin
+            .filter(|origin| self.library.shows_photo(origin))
             .and_then(|origin| self.library.filmstrip_index(&origin))
             .zip(self.library.filmstrip_index(&current))
             .is_some_and(|(origin, current)| current < origin);
-        let neighbours = [!browsing_backwards, browsing_backwards]
+        let neighbours = if browsing_backwards {
+            [place.previous, place.next]
+        } else {
+            [place.next, place.previous]
+        };
+        let neighbours = neighbours
             .into_iter()
-            .filter_map(|forward| {
-                let neighbour = self.library.adjacent_library_asset(&current, forward)?;
-                match &neighbour.locator {
-                    SidecarTarget::Desktop(photo) => Some(photo.clone()),
-                    SidecarTarget::Android(_) => None,
-                }
+            .filter_map(|neighbour| match neighbour?.locator {
+                SidecarTarget::Desktop(photo) => Some(photo),
+                SidecarTarget::Android(_) => None,
             })
             .take(self.develop.decoded_raws.limit().saturating_sub(1))
             .collect::<Vec<_>>();

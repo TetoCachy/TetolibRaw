@@ -179,7 +179,7 @@ impl TopBar {
     /// above docked Develop and the other destinations. Portrait Develop has
     /// its overlay controls ([`Self::show_portrait`]) instead, and a phone's
     /// destinations draw their own headers.
-    pub(crate) fn show(ui: &mut Ui, app: &mut CalibRawApp, _frame: &eframe::Frame) {
+    pub(crate) fn show(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::Frame) {
         crate::ui::keyboard_focus::ui_region(ui, crate::ui::keyboard_focus::FocusRegion::TopBar);
         moduwu_design::prepare_toolbar(ui);
         let toolbar_width = ui.available_width();
@@ -199,7 +199,7 @@ impl TopBar {
             // never jumps when switching between Library and Develop.
             Self::show_settings_button(ui, app);
             if app.ui.active_tab == AppTab::Develop {
-                Self::show_develop_controls(ui, app, toolbar_width, tabs_width);
+                Self::show_develop_controls(ui, app, toolbar_width, tabs_width, frame);
             }
 
             app.show_background_tasks(ui);
@@ -224,7 +224,7 @@ impl TopBar {
                     AppTab::Develop => {
                         ui.add_space(Self::group_gap(ui));
                         photo_contents::fade_in(ui);
-                        Self::show_photo_title(ui, app);
+                        Self::show_photo_title(ui, app, frame);
                     }
                     AppTab::Library => {
                         ui.add_space(Self::group_gap(ui));
@@ -453,7 +453,7 @@ impl TopBar {
             if app.develop.photo_raw().is_some() {
                 moduwu_design::menu_title(ui, &Sidebar::open_photo_name(app));
             }
-            crate::ui::library::show_current_photo_review_row(ui, app);
+            crate::ui::library::show_current_photo_review_row(ui, app, frame);
             ui.separator();
             if ui
                 .add(moduwu_design::MenuItem::new(tr("Photo info")).icon(moduwu_design::Icon::Info))
@@ -670,7 +670,7 @@ impl TopBar {
     /// room runs out the name ellipsizes down to [`PHOTO_NAME_MIN_WIDTH`],
     /// then capture fields drop from the end. A click opens Info in a popover
     /// below them.
-    fn show_photo_title(ui: &mut Ui, app: &mut CalibRawApp) {
+    fn show_photo_title(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::Frame) {
         if app.develop.photo_raw().is_none() {
             return;
         }
@@ -739,7 +739,7 @@ impl TopBar {
             .width(320.0)
             .show(|ui| {
                 // The rating and flag, which leave a narrow top bar.
-                crate::ui::library::show_current_photo_review_row(ui, app);
+                crate::ui::library::show_current_photo_review_row(ui, app, frame);
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .max_height(ui.ctx().content_rect().height() * 0.7)
@@ -870,6 +870,7 @@ impl TopBar {
         app: &mut CalibRawApp,
         toolbar_width: f32,
         tabs_width: f32,
+        frame: &eframe::Frame,
     ) {
         Self::show_sidebar_toggle(ui, app);
         Self::show_history_panel_button(ui, app);
@@ -886,7 +887,7 @@ impl TopBar {
         if toolbar_width >= TOOLBAR_COMPACT_DEVELOP_REVIEW_WIDTH {
             let opacity = ui.opacity();
             photo_contents::fade_in(ui);
-            crate::ui::library::show_current_photo_review(ui, app, false);
+            crate::ui::library::show_current_photo_review(ui, app, false, frame);
             ui.set_opacity(opacity);
         }
         Self::show_compare_toggle(ui, app, toolbar_width >= TOOLBAR_COMPACT_COMPARE_WIDTH);

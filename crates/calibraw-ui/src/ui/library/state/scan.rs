@@ -491,7 +491,7 @@ impl LibraryState {
                                         asset.metadata.review = entry.asset.metadata.review;
                                         asset.metadata.edited = entry.asset.metadata.edited;
                                     }
-                                    entry.asset = asset;
+                                    entry.set_asset(asset);
                                     entry.thumbnail_error = None;
                                     entry.thumbnail_queued = false;
                                     entry.last_used = 0;

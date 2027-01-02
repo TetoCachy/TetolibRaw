@@ -3,6 +3,7 @@ use super::*;
 use crate::app::{KeyFocus, Shortcuts};
 use crate::i18n::{tr, tr_fmt};
 use crate::sidecar::{ColorLabel, PhotoFlag, PhotoReview};
+use crate::ui::develop::review_then_move_on;
 use crate::ui::{photo_contents, theme};
 use moduwu_design::GlyphPlace;
 
@@ -843,7 +844,12 @@ fn menu_editor_size(ui: &Ui) -> egui::Vec2 {
 
 /// The open photo's rating, flag and color label editor; `false` when no
 /// photo is open. While one opens, its place is kept empty.
-pub(crate) fn show_current_photo_review(ui: &mut Ui, app: &mut CalibRawApp, compact: bool) -> bool {
+pub(crate) fn show_current_photo_review(
+    ui: &mut Ui,
+    app: &mut CalibRawApp,
+    compact: bool,
+    frame: &eframe::Frame,
+) -> bool {
     let height = moduwu_design::Metrics::of(ui.ctx()).control_height;
     // The label button is as wide as it is high.
     let label_width = height + ui.spacing().item_spacing.x;
@@ -869,24 +875,44 @@ pub(crate) fn show_current_photo_review(ui: &mut Ui, app: &mut CalibRawApp, comp
         compact_review_editor(ui, ID, review)
     };
     if let Some(change) = change {
-        if let Some(asset) = current_photo_asset(app) {
-            app.review_photos(vec![asset], change);
-        }
+        review_current_photo(ui.ctx(), app, change, frame);
     }
     true
 }
 
 /// The open photo's rating, flag and color label editor as menu rows; nothing
 /// while no photo is open.
-pub(crate) fn show_current_photo_review_row(ui: &mut Ui, app: &mut CalibRawApp) {
+pub(crate) fn show_current_photo_review_row(
+    ui: &mut Ui,
+    app: &mut CalibRawApp,
+    frame: &eframe::Frame,
+) {
     if current_document_id(app).is_none() {
         return;
     }
     if let Some(change) = menu_review_row(ui, "develop-photo-review-menu", app.develop.review) {
-        if let Some(asset) = current_photo_asset(app) {
-            app.review_photos(vec![asset], change);
+        if review_current_photo(ui.ctx(), app, change, frame) {
+            // A second tap must not change the photo that opens now.
+            ui.close();
         }
     }
+}
+
+/// Changes the review of the open photo; returns whether its neighbour opens
+/// ([`review_then_move_on`]).
+fn review_current_photo(
+    ctx: &egui::Context,
+    app: &mut CalibRawApp,
+    change: ReviewChange,
+    frame: &eframe::Frame,
+) -> bool {
+    let Some(asset) = current_photo_asset(app) else {
+        return false;
+    };
+    review_then_move_on(ctx, app, false, frame, |app| {
+        app.review_photos(vec![asset], change);
+        true
+    })
 }
 
 /// The library identity of the photo open in Develop.
@@ -898,21 +924,42 @@ fn current_document_id(app: &CalibRawApp) -> Option<LibraryAssetId> {
 }
 
 /// The photo Develop shows: the open one or, while another opens, that one.
-/// The grid and the filmstrip mark and reveal it as soon as it is picked, so
-/// nothing moves when it finishes opening.
-pub(crate) fn shown_document_id(app: &CalibRawApp) -> Option<LibraryAssetId> {
+fn shown_document(app: &CalibRawApp) -> Option<SidecarTarget> {
+    // The media-library photo the platform is still handing over, which the
+    // next tap or swipe replaces, comes before any load.
+    if let Some(open) = &app.android.library_open {
+        let photo = open.next.as_ref().unwrap_or(&open.requested);
+        return Some(SidecarTarget::Android(photo.clone()));
+    }
     match &app.develop.running_load {
-        Some(load) => Some(LibraryAssetId::from(load.target())),
-        None => current_document_id(app),
+        Some(load) => Some(load.target().clone()),
+        None => app.persistence.sidecar_target.clone(),
     }
 }
 
-/// The photo open in Develop as a library asset: its library entry, or one
-/// made for a photo opened from elsewhere.
+/// The library identity of the photo Develop shows, open or opening. The grid
+/// and the filmstrip mark and reveal it as soon as it is picked, so nothing
+/// moves when it finishes opening.
+pub(crate) fn shown_document_id(app: &CalibRawApp) -> Option<LibraryAssetId> {
+    shown_document(app).as_ref().map(LibraryAssetId::from)
+}
+
+/// The photo Develop shows, open or opening, as a library asset.
+pub(crate) fn shown_photo_asset(app: &CalibRawApp) -> Option<LibraryAsset> {
+    shown_document(app).map(|photo| photo_asset(app, &photo))
+}
+
+/// The photo open in Develop as a library asset.
 pub(crate) fn current_photo_asset(app: &CalibRawApp) -> Option<LibraryAsset> {
     let photo = app.persistence.sidecar_target.as_ref()?;
+    Some(photo_asset(app, photo))
+}
+
+/// The library entry of `photo`, or one made for a photo opened from
+/// elsewhere.
+fn photo_asset(app: &CalibRawApp, photo: &SidecarTarget) -> LibraryAsset {
     if let Some(index) = app.library.filmstrip_index(&LibraryAssetId::from(photo)) {
-        return Some(app.library.entries[index].asset.clone());
+        return app.library.entries[index].asset.clone();
     }
     let mut asset = match photo {
         SidecarTarget::Desktop(photo) => {
@@ -932,6 +979,8 @@ pub(crate) fn current_photo_asset(app: &CalibRawApp) -> Option<LibraryAsset> {
             })
         }
     };
-    asset.metadata.review = app.develop.review;
-    Some(asset)
+    if app.persistence.sidecar_target.as_ref() == Some(photo) {
+        asset.metadata.review = app.develop.review;
+    }
+    asset
 }

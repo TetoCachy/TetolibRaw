@@ -56,9 +56,9 @@ use hover::thumbnail_hover_overlay;
 pub(crate) use review::{
     color_label_name, current_photo_asset, paint_label_strip, paint_review_badge,
     show_current_photo_review, show_current_photo_review_row, show_review_feedback,
-    shown_document_id, take_review_key, ReviewChange, ReviewFeedback,
+    shown_document_id, shown_photo_asset, take_review_key, ReviewChange, ReviewFeedback,
 };
-pub(crate) use state::ReviewSave;
+pub(crate) use state::{FinishedReviewSaves, ReviewSave};
 
 use actions::*;
 use adjustments::*;
@@ -112,6 +112,9 @@ const RESIDENT_THUMBNAIL_EDGE: u32 = 384;
 const DESKTOP_RESIDENT_THUMBNAIL_CACHE_LIMIT: usize = 256;
 const ANDROID_RESIDENT_THUMBNAIL_CACHE_LIMIT: usize = 72;
 const ANDROID_DEVELOP_TEXTURE_CACHE_LIMIT: usize = 10;
+/// Photos the filmstrip has read at once for the filters, which leaves the
+/// processor and the memory to the open photo.
+const FILTER_READS_IN_FLIGHT: usize = 4;
 const THUMBNAIL_PAUSE_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const THUMBNAIL_QUEUE_POLL_INTERVAL: Duration = Duration::from_millis(8);
 const THUMBNAIL_RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
@@ -425,6 +428,9 @@ pub(crate) struct LibraryAssetMetadata {
     /// they have been read or when the file names none.
     camera: Option<String>,
     lens: Option<String>,
+    /// Media library: the listing did not tell the review or whether the photo
+    /// is edited, which its thumbnail brings.
+    sidecar_unread: bool,
 }
 
 /// One set of a photo's edits, as the library lists it: the photo with its own
@@ -469,6 +475,7 @@ impl LibraryAsset {
                 taken_seconds: 0,
                 camera: None,
                 lens: None,
+                sidecar_unread: false,
             },
         }
     }
@@ -498,6 +505,7 @@ impl LibraryAsset {
                 taken_seconds: 0,
                 camera: None,
                 lens: None,
+                sidecar_unread: false,
             },
         }
     }
@@ -546,6 +554,8 @@ impl LibraryAsset {
 
 pub(crate) struct LibraryEntry {
     asset: LibraryAsset,
+    /// The photo's file name in lower case, for the search and the order.
+    lowercase_name: String,
     texture: Option<egui::TextureHandle>,
     resident_thumbnail: Option<RawThumbnail>,
     texture_is_resident: bool,
@@ -564,6 +574,12 @@ pub(crate) struct LibraryEntry {
 }
 
 impl LibraryEntry {
+    /// Takes what a new scan found of the photo.
+    fn set_asset(&mut self, asset: LibraryAsset) {
+        self.lowercase_name = asset.display_name.to_lowercase();
+        self.asset = asset;
+    }
+
     fn review(&self) -> crate::sidecar::PhotoReview {
         self.asset.metadata.review
     }

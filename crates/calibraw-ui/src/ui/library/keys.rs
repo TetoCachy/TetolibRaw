@@ -169,12 +169,12 @@ pub(super) fn apply_grid_key(
         }
         GridKey::QuickPreview => app.open_quick_preview(),
         GridKey::Review(key) => {
-            let position = app
+            let active = app
                 .library
-                .active_position(visible)
+                .active_asset(visible)
                 .filter(|_| !app.library.is_selecting());
             let targets = app.library.target_assets(visible);
-            review_from_keyboard(app, key, visible, targets, position);
+            review_from_keyboard(app, key, targets, active.map(|active| active.id));
         }
         GridKey::Photo(key) => {
             // Like the bar and menus, no photo action starts while another runs.
@@ -187,37 +187,25 @@ pub(super) fn apply_grid_key(
     }
 }
 
-/// Changes the review of the `targets`. With `position`, the active photo's
-/// among the `visible` ones, the change can also move on to its neighbour.
+/// Changes the review of the `targets`. From the `active` photo, if given, the
+/// change can also move on to its neighbour: with Shift, or when the filters
+/// hide it now.
 pub(super) fn review_from_keyboard(
     app: &mut CalibRawApp,
     ReviewKey { change, advance }: ReviewKey,
-    visible: &[usize],
     targets: Vec<LibraryAsset>,
-    position: Option<usize>,
+    active: Option<LibraryAssetId>,
 ) {
     if !library_actions_enabled(app) {
         return;
     }
-    // Neighbours are found before the change, which can re-sort the photos or
-    // hide the active one behind a filter.
-    let neighbour = |offset: isize| {
-        let index = visible.get(position?.checked_add_signed(offset)?)?;
-        Some(app.library.entries[*index].asset.id.clone())
-    };
-    let (next, previous) = (neighbour(1), neighbour(-1));
-    app.review_photos_from_keyboard(targets, change);
-    let hidden = position.is_some()
-        && app
-            .library
-            .active_position(&app.library.visible_entry_indices())
-            .is_none();
-    // Shift moves on; a photo the filters now hide hands over to its
-    // neighbour.
-    if advance || hidden {
-        if let Some(asset_id) = next.or(previous.filter(|_| hidden)) {
-            app.library.activate_id(asset_id);
-        }
+    let place = active.and_then(|active| app.library.place_of(&active));
+    if !app.review_photos_from_keyboard(targets, change) {
+        return;
+    }
+    let next = place.and_then(|place| app.library.photo_after_review(place, advance));
+    if let Some(asset) = next {
+        app.library.activate_id(asset.id);
     }
 }
 

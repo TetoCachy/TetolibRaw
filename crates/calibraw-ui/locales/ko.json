@@ -2860,6 +2860,7 @@
   "Focus point": "초점 위치",
   "Could not read this photo: {error}": "이 사진을 읽지 못했습니다: {error}",
   "Checking the focus…": "초점 확인 중…",
+  "The focus check continues in the Library": "초점 확인은 라이브러리에서 계속됩니다",
   "Focus {completed}/{total}": "초점 {completed}/{total}",
   "Show each photo at 100% where the camera focused": "각 사진에서 카메라가 초점을 맞춘 부분을 100%로 표시",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "연속 촬영에서 가장 좋은 사진보다 덜 선명하거나 선명한 곳이 없는 사진을 표시합니다. 사진은 확인되는 대로 나타납니다.",

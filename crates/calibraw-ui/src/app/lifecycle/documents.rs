@@ -1,6 +1,7 @@
 use super::*;
 use crate::i18n::{tr, tr_fmt};
 use crate::sidecar::{LibraryPhoto, PhotoFile, SidecarTarget};
+use crate::ui::library::LibraryAssetId;
 
 impl CalibRawApp {
     /// The current document was opened by a batch job (library AI refresh or
@@ -458,8 +459,13 @@ impl CalibRawApp {
     /// closes it as the platform is asked for the file, and the load that
     /// follows finds none open.
     fn close_document(&mut self, label: &str) -> ExposureParams {
-        // The document reads its review from the sidecar and saves it back.
-        self.settle_library_review_saves();
+        // A media-library rating rewrites the whole sidecar, which the next
+        // document reads and the closing one saves. A folder photo's saves
+        // take turns and each keeps what the others wrote, and a rating the
+        // load misses is taken over once it has loaded.
+        if self.caps().has_media_library() {
+            self.settle_library_review_saves();
+        }
         self.cancel_neighbour_prefetch();
         self.cancel_document_bound_foreground_operation();
         self.abandon_ai_denoise_worker();
@@ -555,7 +561,11 @@ impl CalibRawApp {
             return;
         };
 
-        self.develop.running_load = None;
+        let saved_review = self
+            .develop
+            .running_load
+            .take()
+            .and_then(|load| load.saved_review());
         self.develop.loading_label = None;
         let kept_view = self.develop.loading_view.take();
         self.develop_ui.loading_thumbnail.clear();
@@ -604,7 +614,12 @@ impl CalibRawApp {
                 self.preview.program_template = Some(loaded.pipeline.program_template());
                 self.preview.gpu_pipeline =
                     Some(self.present_pipeline(loaded.pipeline, render_state).into());
-                self.develop.review = loaded.review;
+                // A rating given while the photo loaded counts instead.
+                self.develop.review = self
+                    .library
+                    .pending_review(&LibraryAssetId::from(&loaded.sidecar_target))
+                    .or(saved_review)
+                    .unwrap_or(loaded.review);
                 self.develop.exposure = loaded.exposure;
                 self.develop.geometry = loaded.geometry.sanitized();
                 self.develop_ui.crop_constraint_reference = None;

@@ -2860,6 +2860,7 @@
   "Focus point": "फ़ोकस बिंदु",
   "Could not read this photo: {error}": "यह फ़ोटो पढ़ी नहीं जा सकी: {error}",
   "Checking the focus…": "फ़ोकस जाँचा जा रहा है…",
+  "The focus check continues in the Library": "फ़ोकस की जाँच लाइब्रेरी में जारी रहती है",
   "Focus {completed}/{total}": "फ़ोकस {completed}/{total}",
   "Show each photo at 100% where the camera focused": "हर फ़ोटो को 100% पर वहाँ दिखाएँ जहाँ कैमरे ने फ़ोकस किया",
   "Shows photos that are softer than the best of their burst, or not sharp anywhere. Photos appear as they are checked.": "वे फ़ोटो दिखाता है जो अपने बर्स्ट की सबसे अच्छी फ़ोटो से कम शार्प हैं या कहीं भी शार्प नहीं हैं। जाँच होते ही फ़ोटो दिखाई देती हैं।",

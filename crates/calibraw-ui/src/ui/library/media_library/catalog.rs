@@ -100,6 +100,8 @@ pub(in crate::ui::library) fn catalog_media_folder(
         if let Some(review) = known_review(&sidecar, &xmp) {
             asset.metadata.review = review;
         }
+        asset.metadata.sidecar_unread =
+            matches!(sidecar, PhotoSidecar::Unlisted | PhotoSidecar::Unread(_)) || xmp.is_unread();
         deferred.set_listed(&asset, slot, file_name, sidecar, xmp);
         assets.push(asset);
     }

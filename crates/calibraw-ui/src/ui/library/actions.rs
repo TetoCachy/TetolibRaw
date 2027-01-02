@@ -1,8 +1,10 @@
 use super::*;
+use crate::app::AppTab;
 use crate::export_folders::PublishedExportLocation;
 use crate::i18n::{tr, tr_fmt};
 use crate::photo_label::photo_name;
 use crate::pipeline::{FilmSource, FilmStock};
+use crate::ui::develop::review_then_move_on;
 use crate::ui::guide::{anchors, Anchor};
 use egui_phosphor::bold;
 use moduwu_design::{ButtonKind, Icon, MenuItem};
@@ -438,7 +440,18 @@ pub(crate) fn apply_library_action(
     match action {
         LibraryAction::Merge(kind, assets) => super::merge::ask(app, kind, assets),
         LibraryAction::Review(assets, change) => {
-            app.review_photos(assets, change);
+            if app.review_waits_for_open(&assets) {
+                return;
+            }
+            let review = |app: &mut CalibRawApp| {
+                app.review_photos(assets, change);
+                true
+            };
+            if app.ui.active_tab == AppTab::Develop {
+                review_then_move_on(ui.ctx(), app, false, frame, review);
+            } else {
+                review(app);
+            }
         }
         LibraryAction::Export(assets) => {
             if !assets.is_empty() {

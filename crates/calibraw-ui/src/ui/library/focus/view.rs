@@ -525,7 +525,8 @@ pub(in crate::ui::library) fn show_quick_preview(
                 GridKey::FocusCrops => view.marks = !view.marks,
                 GridKey::SelectAll => {}
                 GridKey::Review(key) => {
-                    review_from_keyboard(app, key, &visible, vec![shown], Some(position));
+                    let id = shown.id.clone();
+                    review_from_keyboard(app, key, vec![shown], Some(id));
                     // Which can re-sort or hide photos and move on.
                     visible = app.library.visible_entry_indices();
                     target = app.library.active_position(&visible).unwrap_or(position);
