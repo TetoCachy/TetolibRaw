@@ -282,7 +282,6 @@ pub(super) fn start_duplicate_assets(
     match action {
         Ok(action) => {
             app.library.asset_transfer = Some(action);
-            app.library.taken_away = None;
             app.library.status = status;
         }
         Err(error) => app.library.report(tr_fmt(
@@ -374,10 +373,11 @@ pub(super) fn start_image_clipboard_paste(
     );
     match action {
         Ok(action) => {
-            app.library.asset_transfer = Some(action);
+            let files = moved.iter().map(|photo| photo.with_copy(None)).collect();
+            let takes = Some(TakenAway::Photos(files));
+            app.library.asset_transfer = Some(action.taking(takes));
             app.library.status = status;
             close_for_move(app, &moved, answer);
-            app.library.taken_away = Some(TakenAway::Photos(moved));
         }
         Err(error) => app.library.report(tr_fmt(
             "Could not start Library paste: {error}",

@@ -72,7 +72,7 @@ use companions::*;
 use deferred_metadata::*;
 use dialogs::*;
 use export::*;
-use file_action::FileAction;
+use file_action::{FileAction, TakenAway};
 use filter::*;
 use focus::{paint_verdict_badge, show_quick_preview, EntryFocus, LibraryFocus, FOCUS_ICON};
 use folders::catalog::*;
@@ -879,13 +879,6 @@ struct OpenPhotoToMove {
     answer: mpsc::Sender<OpenPhotoMove>,
 }
 
-/// What the running file action moves or deletes.
-enum TakenAway {
-    /// The files of these photos, by a paste.
-    Photos(Vec<SidecarTarget>),
-    Folder(PathBuf),
-}
-
 struct ThumbnailWorker {
     assets: Vec<LibraryAsset>,
     warning_count: usize,
@@ -1229,8 +1222,6 @@ pub(crate) struct LibraryState {
     /// See [`AssetTransferCompletion::open_photo`]; the app opens it again.
     moved_open_photo: Option<PhotoToReopen>,
     open_photo_to_move: Option<OpenPhotoToMove>,
-    /// Set as each paste or folder operation starts.
-    taken_away: Option<TakenAway>,
     /// Sort & filter lists the cameras or lenses of all photos.
     lists_equipment: bool,
     merge: Option<merge::MergeTask>,

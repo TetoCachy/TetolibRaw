@@ -93,7 +93,7 @@ impl LibraryState {
             LibraryFolderOperation::Delete { target, .. } => Some(target),
             LibraryFolderOperation::Create { .. } | LibraryFolderOperation::Copy { .. } => None,
         };
-        self.taken_away = taken_away.cloned().map(TakenAway::Folder);
+        let takes = taken_away.cloned().map(TakenAway::Folder);
         let action = FileAction::start(
             context,
             "calibraw-library-folder-operation",
@@ -104,13 +104,17 @@ impl LibraryState {
                 let _ = saved.recv();
                 LibraryFolderOperationCompletion {
                     root: operation_root,
-                    result: run_folder_operation(operation, steps),
+                    result: if steps.cancelled() {
+                        Err(tr("Cancelled").to_owned())
+                    } else {
+                        run_folder_operation(operation, steps)
+                    },
                 }
             },
         );
         match action {
             Ok(action) => {
-                self.folder_operation = Some(action);
+                self.folder_operation = Some(action.taking(takes));
                 self.status = status;
             }
             Err(error) => self.report(tr_fmt(

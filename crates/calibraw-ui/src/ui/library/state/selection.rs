@@ -199,7 +199,7 @@ impl LibraryState {
             .or(open)?;
         let end = self
             .place_of(end, |_| false)?
-            .neighbour(forward)?
+            .neighbour(forward, |_| false)?
             .id
             .clone();
         self.select_range_to(&end, open, &self.visible_entry_indices());

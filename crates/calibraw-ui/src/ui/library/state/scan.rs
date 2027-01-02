@@ -372,10 +372,10 @@ impl LibraryState {
         }
     }
 
-    pub(crate) fn poll(&mut self, context: &egui::Context) {
-        self.poll_folder_tree_walk(context);
-        self.poll_developed_renders(context);
-        self.poll_focus(context);
+    /// Takes the results of a finished paste, duplicate or folder action. Every
+    /// frame, whatever is shown: until then its photos do not open
+    /// ([`Self::takes_away`]), nor does the one that was closed for it.
+    pub(crate) fn poll_file_actions(&mut self, context: &egui::Context) {
         match FileAction::take_finished(&mut self.asset_transfer) {
             Some(Ok(completion)) => {
                 if completion.clear_clipboard {
@@ -394,39 +394,48 @@ impl LibraryState {
             None => {}
         }
 
-        // Folder imports and operations; never started for a media library.
-        {
-            self.poll_dropped_raw_import(context);
-
-            match FileAction::take_finished(&mut self.folder_operation) {
-                Some(Ok(completion)) => {
-                    if let Ok(result) = &completion.result {
-                        self.pinned.follow(&completion.root, result);
-                    }
-                    if self.root_folder.as_ref() != Some(&completion.root) {
-                        self.report(match completion.result {
-                            Ok(_) => tr_fmt(
-                                "Folder operation completed in the previous library root {root}.",
-                                &[("root", &completion.root.display())],
-                            ),
-                            Err(error) => error,
-                        });
-                    } else {
-                        match completion.result {
-                            Ok(result) => self.apply_folder_operation_result(result, context),
-                            Err(error) => {
-                                self.refresh(context);
-                                self.report(error);
-                            }
+        match FileAction::take_finished(&mut self.folder_operation) {
+            Some(Ok(completion)) => {
+                if let Ok(result) = &completion.result {
+                    self.pinned.follow(&completion.root, result);
+                }
+                if self.root_folder.as_ref() != Some(&completion.root) {
+                    self.report(match completion.result {
+                        Ok(_) => tr_fmt(
+                            "Folder operation completed in the previous library root {root}.",
+                            &[("root", &completion.root.display())],
+                        ),
+                        Err(error) => error,
+                    });
+                } else {
+                    match completion.result {
+                        Ok(result) => self.apply_folder_operation_result(result, context),
+                        Err(error) => {
+                            self.refresh(context);
+                            self.report(error);
                         }
                     }
                 }
-                Some(Err(mpsc::RecvError)) => {
-                    self.report(tr("The folder operation stopped unexpectedly."));
-                }
-                None => {}
             }
+            Some(Err(mpsc::RecvError)) => {
+                self.report(tr("The folder operation stopped unexpectedly."));
+            }
+            None => {}
         }
+
+        // Until the folder is listed again, the previous and next photo would
+        // open files that the action has moved.
+        if self.scanning {
+            self.poll(context);
+        }
+    }
+
+    pub(crate) fn poll(&mut self, context: &egui::Context) {
+        self.poll_folder_tree_walk(context);
+        self.poll_developed_renders(context);
+        self.poll_focus(context);
+        // Never started for a media library.
+        self.poll_dropped_raw_import(context);
 
         let mut review_sort_changed = false;
         let mut date_sort_changed = false;

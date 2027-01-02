@@ -19,7 +19,28 @@ pub(super) struct FileAction<T> {
     title: &'static str,
     /// What it does, as the library's status says it.
     detail: String,
+    /// What it moves or deletes.
+    takes: Option<TakenAway>,
     started: Instant,
+}
+
+/// What a running file action moves or deletes.
+pub(super) enum TakenAway {
+    /// The files of these photos, each as its original, by a paste.
+    Photos(HashSet<SidecarTarget>),
+    Folder(PathBuf),
+}
+
+impl TakenAway {
+    fn holds(&self, photo: &SidecarTarget) -> bool {
+        match (self, photo) {
+            (Self::Photos(photos), photo) => photos.contains(&photo.with_copy(None)),
+            (Self::Folder(folder), SidecarTarget::Desktop(photo)) => {
+                photo.path().starts_with(folder)
+            }
+            (Self::Folder(_), SidecarTarget::Android(_)) => false,
+        }
+    }
 }
 
 impl<T: Send + 'static> FileAction<T> {
@@ -47,8 +68,15 @@ impl<T: Send + 'static> FileAction<T> {
             steps,
             title,
             detail,
+            takes: None,
             started: Instant::now(),
         })
+    }
+
+    /// The action, which moves or deletes what `takes` holds.
+    pub(super) fn taking(mut self, takes: Option<TakenAway>) -> Self {
+        self.takes = takes;
+        self
     }
 
     /// The result of the action in `running` once it ended, which leaves
@@ -112,6 +140,17 @@ impl LibraryState {
         SHOWN_AFTER
             .checked_sub(running_for)
             .filter(|remaining| !remaining.is_zero())
+    }
+
+    /// Whether the running file action moves or deletes the file of `photo`.
+    pub(crate) fn takes_away(&self, photo: &SidecarTarget) -> bool {
+        fn takes<T>(action: &Option<FileAction<T>>) -> Option<&TakenAway> {
+            action.as_ref()?.takes.as_ref()
+        }
+        [takes(&self.asset_transfer), takes(&self.folder_operation)]
+            .into_iter()
+            .flatten()
+            .any(|takes| takes.holds(photo))
     }
 
     pub(crate) fn file_action_cancelled(&self) -> bool {

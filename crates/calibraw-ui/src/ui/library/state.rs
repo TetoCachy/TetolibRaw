@@ -71,24 +71,24 @@ pub(crate) struct PhotoPlace {
 }
 
 impl PhotoPlace {
-    /// The photo before this one, or after it for `forward`.
-    pub(crate) fn neighbour(&self, forward: bool) -> Option<&LibraryAsset> {
-        if forward {
-            self.next.first()
-        } else {
-            self.previous.first()
-        }
+    /// The nearest photo before this one, or after it for `forward`, that is
+    /// not one of those that change, which `changes` tells again.
+    pub(crate) fn neighbour(
+        &self,
+        forward: bool,
+        changes: impl Fn(&LibraryAsset) -> bool,
+    ) -> Option<&LibraryAsset> {
+        let photos = if forward { &self.next } else { &self.previous };
+        photos.last().filter(|photo| !changes(photo))
     }
 
-    /// The nearest photo that is not one of those that change, which `changes`
-    /// tells again, rather one after this one.
+    /// The nearest [`Self::neighbour`], rather one after this one.
     pub(crate) fn nearest_staying(
         &self,
         changes: impl Fn(&LibraryAsset) -> bool,
     ) -> Option<&LibraryAsset> {
-        [&self.next, &self.previous]
-            .into_iter()
-            .find_map(|photos| photos.last().filter(|photo| !changes(photo)))
+        self.neighbour(true, &changes)
+            .or_else(|| self.neighbour(false, &changes))
     }
 }
 
@@ -246,7 +246,6 @@ impl LibraryState {
             asset_transfer: None,
             moved_open_photo: None,
             open_photo_to_move: None,
-            taken_away: None,
             lists_equipment: false,
             merge: None,
             merge_dialog: None,
@@ -297,20 +296,6 @@ impl LibraryState {
     pub(crate) fn answer_open_photo_to_move(&mut self, answer: OpenPhotoMove) {
         if let Some(moving) = self.open_photo_to_move.take() {
             let _ = moving.answer.send(answer);
-        }
-    }
-
-    /// Whether the running file action moves or deletes the file of `photo`.
-    pub(crate) fn takes_away(&self, photo: &SidecarTarget) -> bool {
-        match &self.taken_away {
-            Some(TakenAway::Photos(photos)) => {
-                self.asset_transfer.is_some() && photos.iter().any(|moved| moved.same_file(photo))
-            }
-            Some(TakenAway::Folder(folder)) => {
-                self.folder_operation.is_some()
-                    && matches!(photo, SidecarTarget::Desktop(photo) if photo.path().starts_with(folder))
-            }
-            None => false,
         }
     }
 
@@ -543,7 +528,8 @@ impl LibraryState {
 
     /// The photo to go on to from the one at `place` once the reviews have
     /// changed: the next one with `advance`, and the nearest one still shown,
-    /// rather one after it, when the filters hide the photo now.
+    /// rather one after it, when the filters hide the photo now. Never one that
+    /// a file action takes away.
     pub(crate) fn photo_after_review(
         &self,
         place: PhotoPlace,
@@ -554,7 +540,9 @@ impl LibraryState {
             return None;
         }
         let shown = |photos: Vec<LibraryAsset>| {
-            photos.into_iter().find(|asset| self.shows_photo(&asset.id))
+            photos
+                .into_iter()
+                .find(|asset| self.shows_photo(&asset.id) && !self.takes_away(&asset.locator))
         };
         shown(place.next).or_else(|| shown(place.previous).filter(|_| hidden))
     }

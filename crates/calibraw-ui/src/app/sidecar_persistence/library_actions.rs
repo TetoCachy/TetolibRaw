@@ -1,7 +1,7 @@
 //! Detaching or resetting the open document before library file operations.
 
 use super::*;
-use crate::sidecar::{LibraryPhoto, SidecarTarget};
+use crate::sidecar::SidecarTarget;
 use crate::ui::library::OpenPhotoMove;
 
 impl CalibRawApp {
@@ -12,32 +12,17 @@ impl CalibRawApp {
         self.close_photo(|open| open.same_file(photo))
     }
 
-    /// Closes the open photo if it `is_meant`, or stops opening it, also where
-    /// the platform still hands its file over, and shows none: for a library
-    /// action that takes its file away. Returns which photo it was.
+    /// Closes the open photo if it `is_meant`, or stops opening it, and shows
+    /// none: for a library action that takes its file away. Returns which photo
+    /// it was. One that the platform still hands over needs nothing, as no such
+    /// action can start before it has arrived (`AndroidState::picker_pending`).
     pub(crate) fn take_from_develop(
         &mut self,
         is_meant: impl Fn(&SidecarTarget) -> bool,
     ) -> Option<SidecarTarget> {
-        let taken = self
-            .close_photo(&is_meant)
-            .or_else(|| self.discard_library_open(&is_meant))?;
+        let taken = self.close_photo(is_meant)?;
         self.close_open_photo();
         Some(taken)
-    }
-
-    /// Has the photo thrown away that the platform hands over, if it
-    /// `is_meant`, and forgets one tapped since that is. Returns the former.
-    fn discard_library_open(
-        &mut self,
-        is_meant: impl Fn(&SidecarTarget) -> bool,
-    ) -> Option<SidecarTarget> {
-        let is_meant = |photo: &LibraryPhoto| is_meant(&SidecarTarget::Android(photo.clone()));
-        let open = self.android.library_open.as_mut()?;
-        open.next = open.next.take().filter(|next| !is_meant(next));
-        open.discarded |= is_meant(&open.requested);
-        open.discarded
-            .then(|| SidecarTarget::Android(open.requested.clone()))
     }
 
     /// Whether the photo that is open or opening lies in `folder`.
@@ -55,7 +40,13 @@ impl CalibRawApp {
             return;
         };
         let saving = self.edit_saves_pending() || self.library.review_saves_pending();
-        if saving || self.edit_in_progress(&self.egui_ctx) {
+        // With another camera profile, for one. It saves again once loaded.
+        let loads_again = self
+            .develop
+            .running_load
+            .as_ref()
+            .is_some_and(|load| load.target().same_file(&photo));
+        if saving || loads_again || self.edit_in_progress(&self.egui_ctx) {
             return;
         }
         let answer = if !self.photo_is_open(&photo) {

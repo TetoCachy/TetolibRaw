@@ -462,7 +462,6 @@ impl CalibRawApp {
         // in place of that one.
         let library_open = self.android.library_open.take();
         let opened_from_library = library_open.is_some();
-        let discarded = library_open.as_ref().is_some_and(|open| open.discarded);
         let next = library_open.and_then(|open| open.next);
         match result {
             crate::platform::PickerResult::Picked(document) => {
@@ -496,14 +495,14 @@ impl CalibRawApp {
                     delete_after_decode: document.delete_after_decode,
                     raw_fd_guard: document.raw_fd_guard,
                 };
-                if interactive_open && (next.is_some() || discarded) {
+                if let Some(next) = next.filter(|_| interactive_open) {
                     // The handed-over photo is discarded unopened: its copy
                     // is deleted and its descriptor closed.
                     if let Some(copy) = source.disposable_copy() {
                         remove_temporary_raw(copy);
                     }
                     drop(source);
-                    self.abandon_library_open(next);
+                    self.abandon_library_open(Some(next));
                     return;
                 }
                 // A photo the library lists is not scanned for again; an
@@ -639,7 +638,7 @@ impl CalibRawApp {
                     && !was_reset_reload
                 {
                     self.complete_android_library_ai_mask_open_failure(error, frame);
-                } else if !discarded {
+                } else {
                     self.report_error(
                         ErrorKind::OpenPhoto,
                         if was_profile_reload {

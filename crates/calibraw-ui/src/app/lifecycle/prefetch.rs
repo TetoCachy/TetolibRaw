@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::sidecar::SidecarTarget;
-use crate::ui::library::LibraryAssetId;
+use crate::ui::library::{LibraryAsset, LibraryAssetId};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Neighbour prefetch state for the open photo.
@@ -71,7 +71,8 @@ impl CalibRawApp {
             .neighbour_prefetch
             .origin
             .replace(current.clone());
-        let Some(place) = self.library.place_of(&current, |_| false) else {
+        let moves = |asset: &LibraryAsset| self.library.takes_away(&asset.locator);
+        let Some(place) = self.library.place_of(&current, moves) else {
             return;
         };
         // A photo the filters hid by its new review, which can also have sorted
@@ -83,7 +84,7 @@ impl CalibRawApp {
             .is_some_and(|(origin, current)| current < origin);
         let neighbours = [!browsing_backwards, browsing_backwards]
             .into_iter()
-            .filter_map(|forward| match &place.neighbour(forward)?.locator {
+            .filter_map(|forward| match &place.neighbour(forward, moves)?.locator {
                 SidecarTarget::Desktop(photo) => Some(photo.clone()),
                 SidecarTarget::Android(_) => None,
             })

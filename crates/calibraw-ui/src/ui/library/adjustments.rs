@@ -353,7 +353,7 @@ pub(crate) fn apply_imported_edit(
         );
         return false;
     }
-    if app.adjusting_photos() {
+    if app.adjusting_photos() || app.library.takes_away(&asset.locator) {
         app.report_error(
             ErrorKind::EditImport,
             tr("Another change to photos is running, so the edit was not imported."),

@@ -134,7 +134,7 @@ fn filmstrip_card_height(ctx: &egui::Context) -> f32 {
 
 /// Opens the photo before or after the open one, or the one opening, as the
 /// library shows them: for the previous and next photo keys and a swipe
-/// across the photo.
+/// across the photo. Photos on the move, which do not open, are passed over.
 pub(crate) fn open_adjacent_photo(
     ctx: &egui::Context,
     app: &mut CalibRawApp,
@@ -142,8 +142,9 @@ pub(crate) fn open_adjacent_photo(
     frame: &eframe::Frame,
 ) {
     let neighbour = shown_document_id(app).and_then(|shown| {
-        let place = app.library.place_of(&shown, |_| false)?;
-        place.neighbour(forward).cloned()
+        let moves = |asset: &LibraryAsset| app.library.takes_away(&asset.locator);
+        let place = app.library.place_of(&shown, moves)?;
+        place.neighbour(forward, moves).cloned()
     });
     if let Some(asset) = neighbour {
         open_library_asset(ctx, app, asset, frame);
@@ -165,8 +166,9 @@ pub(crate) fn review_then_move_on(
 ) -> bool {
     let changed: HashSet<_> = assets.iter().map(|asset| &asset.id).collect();
     let place = shown_document_id(app).and_then(|shown| {
-        app.library
-            .place_of(&shown, |asset| changed.contains(&asset.id))
+        app.library.place_of(&shown, |asset| {
+            changed.contains(&asset.id) || app.library.takes_away(&asset.locator)
+        })
     });
     if !review(app, assets) {
         return false;

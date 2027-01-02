@@ -202,7 +202,6 @@ impl CalibRawApp {
         self.android.library_open = Some(LibraryOpen {
             requested,
             next: None,
-            discarded: false,
         });
         true
     }
