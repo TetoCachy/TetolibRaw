@@ -286,6 +286,7 @@ impl Sidebar {
                     state.catalog.clone(),
                     automatic,
                     state.built_in_available,
+                    false,
                 );
                 changes.lens = true;
                 app.develop

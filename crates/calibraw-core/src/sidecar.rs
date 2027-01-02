@@ -4,12 +4,13 @@ use crate::pipeline::camera_look::CameraMatch;
 use crate::pipeline::remove::RemovePatchSidecarCache;
 use crate::pipeline::{
     lensfun_catalog, CardSwitch, DisparityMap, ExposureParams, GeometryTransform, LensCorrection,
-    LensfunCorrections, LensfunLens, LoadedRaw, ManualLensCorrection, MaskGeometry, MaskImage,
-    MaskKind, MaskStack, RemoveEditState, SceneCamera, SceneDepth, SceneNormalEncoding,
+    LensfunCatalog, LensfunCorrections, LensfunLens, LoadedRaw, ManualLensCorrection, MaskGeometry,
+    MaskImage, MaskKind, MaskStack, RemoveEditState, SceneCamera, SceneDepth, SceneNormalEncoding,
     SceneNormals, SubjectRefinement, WhiteBalance, MAX_LOCAL_MASKS, MAX_MASK_COMPONENTS,
     MAX_PATH_POINTS, REMOVE_MAX_PATCHES_PER_STROKE, REMOVE_MAX_STROKES,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{File, OpenOptions};
@@ -269,8 +270,9 @@ pub enum LensSource {
     Embedded,
     /// The correction a first open gives the photo: the one it carries when
     /// geometry is corrected, otherwise the profile matched to it. The Library
-    /// leaves the choice so on photos it edits without reading them; opening
-    /// the photo replaces it with what was chosen.
+    /// leaves the choice so on photos it edits without reading them, and a
+    /// Lightroom preset on those it is applied to; opening the photo replaces
+    /// it with what was chosen.
     Automatic,
 }
 
@@ -358,12 +360,39 @@ impl LensEditState {
         }
     }
 
-    /// The correction this edit applies to `raw`, if any. A profile missing
-    /// from `raw`'s catalog is still requested by name, and an edit without a
-    /// lens name uses the catalog's automatic match. Without a Lensfun
-    /// database no profile is requested, as the editor shows the photo
-    /// (`LensCorrectionState::requested_correction`).
+    /// The correction this edit applies to `raw`, if any
+    /// ([`Self::correction_of_photo`]).
     pub fn requested_correction(&self, raw: &LoadedRaw) -> Option<LensCorrection> {
+        self.correction_of_photo(raw.embedded_lens_warp.is_some(), || {
+            let catalog = lensfun_catalog(raw);
+            if !catalog.available {
+                log::warn!(
+                    "skipping the lens profile {} {}: {}",
+                    self.maker,
+                    self.model,
+                    catalog.status
+                );
+            }
+            Cow::Owned(catalog)
+        })
+    }
+
+    /// The correction this edit applies to a photo, if any: the one rule for
+    /// the editor and every render of saved edits. `built_in` is whether the
+    /// photo carries a correction ([`LoadedRaw::embedded_lens_warp`]), and
+    /// `catalog` gives its Lensfun catalog, asked for only when a profile is
+    /// applied.
+    ///
+    /// Manual corrections at their neutral values correct nothing, nor does a
+    /// profile that corrects neither geometry nor vignetting, one without a
+    /// name, or any without a Lensfun database. A profile missing from the
+    /// catalog is still requested by name; only [`LensSource::Automatic`] takes
+    /// the catalog's match.
+    pub fn correction_of_photo<'a>(
+        &self,
+        built_in: bool,
+        catalog: impl FnOnce() -> Cow<'a, LensfunCatalog>,
+    ) -> Option<LensCorrection> {
         if !self.enabled {
             return None;
         }
@@ -371,40 +400,33 @@ impl LensEditState {
             LensSource::Manual(manual) => {
                 return (!manual.is_identity()).then_some(LensCorrection::Manual(manual));
             }
-            LensSource::Embedded if raw.embedded_lens_warp.is_some() => {
+            LensSource::Embedded if built_in => return Some(LensCorrection::Embedded),
+            // The built-in correction corrects only geometry.
+            LensSource::Automatic if self.geometry && built_in => {
                 return Some(LensCorrection::Embedded);
             }
-            // The built-in correction corrects only geometry.
-            LensSource::Automatic if self.geometry && raw.embedded_lens_warp.is_some() => {
-                return Some(LensCorrection::Embedded);
+            LensSource::Embedded | LensSource::Profile if self.model.trim().is_empty() => {
+                return None;
             }
             LensSource::Embedded | LensSource::Automatic | LensSource::Profile => {}
         }
-        let catalog = lensfun_catalog(raw);
-        if !catalog.available {
-            log::warn!(
-                "skipping the lens profile {} {}: {}",
-                self.maker,
-                self.model,
-                catalog.status
-            );
+        if !self.geometry && !self.vignetting {
             return None;
         }
-        let lens = catalog
-            .lenses
-            .into_iter()
-            .find(|lens| lens.maker == self.maker && lens.model == self.model)
-            .or_else(|| {
-                (!self.maker.is_empty() || !self.model.is_empty()).then(|| LensfunLens {
-                    maker: self.maker.clone(),
-                    model: self.model.clone(),
-                    ..LensfunLens::default()
-                })
-            })
-            .or(catalog.auto_match)?;
+        let catalog = catalog();
+        if !catalog.available {
+            return None;
+        }
+        let (maker, model) = if self.source == LensSource::Automatic {
+            let matched = catalog.auto_match.as_ref()?;
+            (&matched.maker, &matched.model)
+        } else {
+            (&self.maker, &self.model)
+        };
         Some(LensCorrection::Profile(LensfunLens {
+            maker: maker.clone(),
+            model: model.clone(),
             corrections: self.corrections(),
-            ..lens
         }))
     }
 }

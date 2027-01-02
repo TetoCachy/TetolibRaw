@@ -41,6 +41,7 @@
         }
       },
       "lens": {
+        "automatic": true,
         "enabled": true,
         "vignetting": false
       }

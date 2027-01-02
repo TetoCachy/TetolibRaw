@@ -245,7 +245,11 @@ impl CalibRawApp {
             settlement: film,
             preset: preset_endpoints,
         } = transfer.apply(&mut merged, TransferDestination::Open(&raw));
-        merged.lens = self.develop.lens_correction.settled(merged.lens);
+        let removes_aberration = merged.exposure.chromatic_aberration != 0.0;
+        merged.lens = self
+            .develop
+            .lens_correction
+            .settled(merged.lens, removes_aberration);
         if film == FilmSettlement::NotFound {
             self.report_error(
                 ErrorKind::Sampling,

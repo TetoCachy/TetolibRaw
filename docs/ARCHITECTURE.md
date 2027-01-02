@@ -114,7 +114,10 @@ change that establishes a boundary, not in advance.
   defaults of the photo's camera and ISO (`ExposureParams::detail_pending`).
   Whatever decodes the photo next settles them (`lens_to_open`,
   `LensEditState::requested_correction`, `LoadedRaw::settle_detail`), and
-  opening it saves the result.
+  opening it saves the result. An imported Lightroom preset with a lens profile
+  leaves the correction to the photo in the same way, as lens names differ
+  between profile catalogs; on the open photo it is settled at once
+  (`LensCorrectionState::settled`).
 - The lens of a photo without edits is corrected automatically only when the
   photo is a camera RAW (`is_camera_raw_source`,
   `AutomaticLensCorrection::for_source`). JPEGs, PNGs and TIFFs, and so

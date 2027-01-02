@@ -721,10 +721,12 @@ impl Converter<'_> {
     /// The lens corrections, or `None` when the preset turns none on, so
     /// applying it leaves the photo's own lens corrections alone.
     ///
-    /// The profile is matched on the target photo, as lens names differ
-    /// between profile catalogs. Manual corrections keep their -100..100
-    /// sliders, though their strength is CalibRaw's. CalibRaw applies them
-    /// instead of the profile, so a preset with both keeps the manual ones.
+    /// The profile is matched on the target photo ([`LensSource::Automatic`]),
+    /// as lens names differ between profile catalogs. Manual corrections keep
+    /// their -100..100 sliders, though their strength is CalibRaw's. CalibRaw
+    /// applies them instead of the profile, so a preset with both keeps the
+    /// manual ones. A preset that only removes chromatic aberration turns the
+    /// corrections on without a profile, as their switch gates the removal.
     fn convert_lens(&mut self, exposure: &mut ExposureParams) -> Option<LensEditState> {
         let profile = self.properties.boolean("LensProfileEnable") == Some(true);
         let manual = ManualLensCorrection {
@@ -765,10 +767,14 @@ impl Converter<'_> {
                 .push("The lens vignetting midpoint was not imported.");
         }
         Some(LensEditState {
-            enabled: profile || manual.is_some(),
+            enabled: true,
             geometry: distortion > 0.0,
             vignetting: vignetting > 0.0,
-            source: manual.map_or(LensSource::Profile, LensSource::Manual),
+            source: match manual {
+                Some(manual) => LensSource::Manual(manual),
+                None if profile => LensSource::Automatic,
+                None => LensSource::Profile,
+            },
             ..LensEditState::default()
         })
     }

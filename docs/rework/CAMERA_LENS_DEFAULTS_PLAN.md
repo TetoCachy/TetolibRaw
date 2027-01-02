@@ -231,10 +231,6 @@ Find out first, with sample files:
   profile it would be more exact than two sliders.
 - **Choosing the sensor size for a camera Lensfun does not know.** CalibRaw then
   takes the size the profile was measured on, which can be wrong.
-- **Lens profiles without a name.** An imported Lightroom preset can switch on
-  lens correction without naming a profile. Reading the code, Library export then
-  applies the matching profile and the editor applies none. This needs its own
-  fix.
 - Defaults by serial number or ISO. CalibRaw does not read the serial number, and
   noise reduction already follows camera and ISO.
 - Sharing defaults between devices.

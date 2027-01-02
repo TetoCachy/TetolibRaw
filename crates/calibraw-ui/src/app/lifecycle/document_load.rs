@@ -429,6 +429,7 @@ pub(super) fn run_document_load(job: DocumentLoadJob) -> Result<LoadedPreview, L
             hot_pixels_removed,
             saved_lens,
             automatic_lens,
+            exposure.chromatic_aberration != 0.0,
             &mut sidecar_warning,
         );
         // A film negative the Library marked is estimated from this photo as
@@ -729,6 +730,7 @@ pub(super) fn prepare_ahead_of_open(
         source_removes_hot_pixels(&exposure, &decoded.original),
         saved_lens,
         automatic_lens,
+        exposure.chromatic_aberration != 0.0,
         &mut None,
     );
     if cancelled() {
@@ -1110,6 +1112,7 @@ fn apply_saved_source_corrections(
     hot_pixels: bool,
     saved_lens: Option<crate::sidecar::LensEditState>,
     automatic_lens: AutomaticLensCorrection,
+    removes_aberration: bool,
     sidecar_warning: &mut Option<String>,
 ) -> (LensCorrectionState, Arc<LoadedRaw>) {
     let lens_started = Instant::now();
@@ -1117,6 +1120,7 @@ fn apply_saved_source_corrections(
         decoded.decoded.lens_catalog(),
         automatic_lens,
         decoded.original.embedded_lens_warp.is_some(),
+        removes_aberration,
     );
     calibraw_core::diagnostics::record(format!(
         "Lensfun catalog lookup finished in {:.3}s",

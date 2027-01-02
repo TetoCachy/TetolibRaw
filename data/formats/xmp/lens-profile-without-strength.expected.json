@@ -1,0 +1,28 @@
+{
+  "saved": {
+    "edits": {
+      "exposure": {
+        "chromatic_aberration": 100.0
+      },
+      "lens": {
+        "automatic": true,
+        "enabled": true,
+        "geometry": false,
+        "vignetting": false
+      }
+    },
+    "name": "Lens profile without strength",
+    "schema_version": 2,
+    "selection": {
+      "adjustment_groups": [],
+      "ai_masks": false,
+      "camera_match": "$absent",
+      "camera_profile": false,
+      "geometry": false,
+      "lut": false,
+      "masks": false,
+      "raw_processing": false
+    }
+  },
+  "warnings": []
+}

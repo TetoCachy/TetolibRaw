@@ -3,6 +3,7 @@
 use super::*;
 use crate::i18n::tr;
 use crate::sidecar::{LensEditState, LensSource, SidecarTarget};
+use std::borrow::Cow;
 
 type DevelopThumbnailResult = Result<Option<RawThumbnail>, String>;
 
@@ -524,13 +525,17 @@ impl LensCorrectionState {
     /// correction when it has one (`built_in_available`) and `automatic`
     /// corrects geometry, otherwise the auto-matched profile; applied only
     /// when `automatic` allows it. The match is still selected when it is not
-    /// applied so the user can enable it from the card.
+    /// applied so the user can enable it from the card. Without a correction
+    /// the card is on only when the edit `removes_aberration`, which its switch
+    /// gates.
     pub(crate) fn automatic(
         catalog: LensfunCatalog,
         automatic: AutomaticLensCorrection,
         built_in_available: bool,
+        removes_aberration: bool,
     ) -> Self {
-        let lens = Self::automatic_edit(&catalog, automatic, built_in_available);
+        let lens =
+            Self::automatic_edit(&catalog, automatic, built_in_available, removes_aberration);
         Self {
             enabled: lens.enabled,
             applied: false,
@@ -549,32 +554,41 @@ impl LensCorrectionState {
         catalog: &LensfunCatalog,
         automatic: AutomaticLensCorrection,
         built_in_available: bool,
+        removes_aberration: bool,
     ) -> LensEditState {
-        let source = Self::automatic_source(automatic, built_in_available);
-        let selected = catalog.auto_match.as_ref();
-        let correctable =
-            source == LensSource::Embedded || (catalog.available && selected.is_some());
-        let (maker, model) = selected.map_or_else(Default::default, |lens| {
-            (lens.maker.clone(), lens.model.clone())
-        });
-        LensEditState {
-            enabled: automatic.enabled && correctable,
+        let (maker, model) = catalog
+            .auto_match
+            .as_ref()
+            .map_or_else(Default::default, |lens| {
+                (lens.maker.clone(), lens.model.clone())
+            });
+        let mut edit = LensEditState {
+            enabled: automatic.enabled,
             maker,
             model,
             geometry: automatic.corrections.geometry,
             vignetting: automatic.corrections.vignetting,
-            source,
-        }
+            source: Self::automatic_source(automatic, built_in_available),
+        };
+        let corrects = edit
+            .correction_of_photo(built_in_available, || Cow::Borrowed(catalog))
+            .is_some();
+        edit.enabled &= corrects || removes_aberration;
+        edit
     }
 
-    /// `lens` as this photo takes it: an edit copied from a photo that was
-    /// not opened yet ([`LensSource::Automatic`]) becomes this photo's own
-    /// automatic correction.
-    pub(crate) fn settled(&self, lens: LensEditState) -> LensEditState {
+    /// `lens`, of an edit that `removes_aberration` or not, as this photo takes
+    /// it: one that leaves the correction to the photo
+    /// ([`LensSource::Automatic`]), as a photo not opened yet and a Lightroom
+    /// preset do, becomes this photo's own automatic correction.
+    pub(crate) fn settled(&self, lens: LensEditState, removes_aberration: bool) -> LensEditState {
         match AutomaticLensCorrection::of_unopened_edit(&lens) {
-            Some(automatic) => {
-                Self::automatic_edit(&self.catalog, automatic, self.built_in_available)
-            }
+            Some(automatic) => Self::automatic_edit(
+                &self.catalog,
+                automatic,
+                self.built_in_available,
+                removes_aberration,
+            ),
             None => lens,
         }
     }
@@ -598,7 +612,7 @@ impl LensCorrectionState {
     /// restores, or the card is on where that would leave it off. A card
     /// switched off is no difference, as its switch already shows it.
     pub(crate) fn differs_from_automatic(&self, automatic: AutomaticLensCorrection) -> bool {
-        let reset = Self::automatic_edit(&self.catalog, automatic, self.built_in_available);
+        let reset = Self::automatic_edit(&self.catalog, automatic, self.built_in_available, false);
         self.source != reset.source
             || self.corrections != automatic.corrections
             || self.selected_maker != reset.maker
@@ -640,23 +654,21 @@ impl LensCorrectionState {
     }
 
     /// The correction the photo should show; `None` shows the original
-    /// geometry. Manual mode at its neutral values corrects nothing, and a
-    /// profile needs the Lensfun catalog; a built-in source on a photo
-    /// without a built-in correction takes the profile
-    /// (`LensEditState::requested_correction`).
+    /// geometry.
     pub(crate) fn requested_correction(&self) -> Option<LensCorrection> {
-        if !self.enabled {
-            return None;
-        }
-        match self.source {
-            LensSource::Manual(manual) => {
-                (!manual.is_identity()).then_some(LensCorrection::Manual(manual))
-            }
-            LensSource::Embedded if self.built_in_available => Some(LensCorrection::Embedded),
-            LensSource::Embedded | LensSource::Profile | LensSource::Automatic => self
-                .selected_lens()
-                .filter(|_| self.catalog.available)
-                .map(LensCorrection::Profile),
+        self.edit()
+            .correction_of_photo(self.built_in_available, || Cow::Borrowed(&self.catalog))
+    }
+
+    /// The edit as the sidecar stores it.
+    pub(crate) fn edit(&self) -> LensEditState {
+        LensEditState {
+            enabled: self.enabled,
+            maker: self.selected_maker.clone(),
+            model: self.selected_model.clone(),
+            geometry: self.corrections.geometry,
+            vignetting: self.corrections.vignetting,
+            source: self.source,
         }
     }
 

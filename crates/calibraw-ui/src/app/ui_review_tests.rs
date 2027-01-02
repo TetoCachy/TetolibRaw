@@ -1714,6 +1714,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             },
                             super::AutomaticLensCorrection::default(),
                             false,
+                            false,
                         );
                         state.applied = true;
                         app.develop_ui.reveal_lens_card = true;

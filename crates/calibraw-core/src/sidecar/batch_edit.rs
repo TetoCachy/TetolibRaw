@@ -61,7 +61,7 @@ pub enum BatchLens {
     On {
         corrections: LensfunCorrections,
         /// [`ExposureParams::chromatic_aberration`], in `[0, 100]`, which
-        /// renders only while the lens is corrected.
+        /// renders only while the Lens Corrections card is on.
         ///
         /// [`ExposureParams::chromatic_aberration`]: crate::pipeline::ExposureParams::chromatic_aberration
         chromatic_aberration: Option<f32>,
