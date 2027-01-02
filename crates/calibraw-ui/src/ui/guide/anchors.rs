@@ -28,6 +28,14 @@ pub(crate) enum Anchor {
     QuickPreviewFocus,
     /// The button that opens the next photo in Quick preview.
     QuickPreviewNext,
+    /// The selection bar's Batch edit and Merge, where it has room for both.
+    SelectionActions,
+    /// The bar's More, if its menu has presets to apply.
+    SelectionPresets,
+    /// The bar's More, where the bar has no room for both buttons.
+    SelectionMore,
+    /// The bar's Select by list.
+    SelectByList,
     /// Quick preview's rating, flag and label.
     QuickPreviewRating,
     /// The focus point at 100% in a corner of Quick preview.
@@ -74,6 +82,8 @@ pub(crate) enum Anchor {
     /// Whether Refine adds or subtracts: the panel's choice, or the button
     /// over the photo.
     RefineMode,
+    /// The buttons over the photo that set the brush's size and feather.
+    BrushValues,
     /// The faces of the people found, where there are several.
     PeopleChips,
     /// The parts of a person a People mask can select, once people are found.

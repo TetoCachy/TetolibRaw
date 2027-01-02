@@ -262,6 +262,8 @@ enum Setup {
     /// Select by list opened from the selection's bar, with a pasted list
     /// that names four photos, one of them missing.
     LibrarySelectByList,
+    /// All photos of the populated library are selected.
+    LibrarySelected,
     /// The Batch edit dialog for the library's photos, with some changes
     /// chosen.
     LibraryBatchEdit,
@@ -343,6 +345,8 @@ enum Setup {
     SubjectRefining,
     /// The photo's only mask selects its sky.
     SkyMask,
+    /// The populated document's Brush sub-mask is selected.
+    BrushMask,
     /// Three Clone strokes, the last two selected, with Select on photo on:
     /// the stroke history, the selection's settings and its highlight.
     RetouchStrokes,
@@ -404,8 +408,8 @@ enum Guide {
     /// page (from 1), which Next is tapped to reach.
     Tour(usize),
     /// The screen's follow-up, which starts by itself once its own tutorial
-    /// has been seen.
-    FollowUp,
+    /// has been seen, on this page (from 1).
+    FollowUp(usize),
     /// The effect picker opened by Add and, from 1, its slides on this one,
     /// which Next is tapped to reach; 0 is the picker alone, its slides seen.
     /// Only devices with slides have the case.
@@ -441,7 +445,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 131] = [
+const CASES: [Case; 137] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -924,6 +928,26 @@ const CASES: [Case; 131] = [
         ..case("tour-library-3", AppTab::Library, SidebarTab::Adjustments)
     },
     Case {
+        setup: Setup::LibrarySelected,
+        guide: Guide::FollowUp(1),
+        ..case("tour-selection", AppTab::Library, SidebarTab::Adjustments)
+    },
+    Case {
+        setup: Setup::LibrarySelected,
+        guide: Guide::FollowUp(2),
+        ..case("tour-selection-2", AppTab::Library, SidebarTab::Adjustments)
+    },
+    Case {
+        setup: Setup::LibrarySelected,
+        guide: Guide::FollowUp(3),
+        ..case("tour-selection-3", AppTab::Library, SidebarTab::Adjustments)
+    },
+    Case {
+        setup: Setup::LibrarySelected,
+        guide: Guide::FollowUp(4),
+        ..case("tour-selection-4", AppTab::Library, SidebarTab::Adjustments)
+    },
+    Case {
         setup: Setup::LibraryQuickPreview,
         guide: Guide::Tour(1),
         ..case(
@@ -987,7 +1011,7 @@ const CASES: [Case; 131] = [
     },
     Case {
         setup: Setup::SubjectMask,
-        guide: Guide::FollowUp,
+        guide: Guide::FollowUp(1),
         ..case("tour-subject-mask", AppTab::Develop, SidebarTab::Masks)
     },
     Case {
@@ -1012,8 +1036,20 @@ const CASES: [Case; 131] = [
     },
     Case {
         setup: Setup::SkyMask,
-        guide: Guide::FollowUp,
+        guide: Guide::FollowUp(1),
         ..case("tour-ai-mask-fix", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::BrushMask,
+        guide: Guide::FollowUp(1),
+        ..case("tour-brush", AppTab::Develop, SidebarTab::Masks)
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::BrushMask,
+        guide: Guide::FollowUp(2),
+        ..case("tour-brush-2", AppTab::Develop, SidebarTab::Masks)
     },
     Case {
         setup: Setup::MasksEmpty,
@@ -1146,7 +1182,17 @@ impl Case {
             Guide::Tour(3..) if self.setup == Setup::SubjectRefining => {
                 size[0] < 600 || (caps.is_mobile() && size[1] < 600)
             }
-            Guide::None | Guide::Tour(_) | Guide::FollowUp => true,
+            // On touch only the rail over an upright photo sets the brush; a
+            // narrow window has it besides the pointer's drag.
+            Guide::FollowUp(page) if self.setup == Setup::BrushMask => {
+                let upright = size[0] < size[1];
+                (page == 1 && (caps.is_desktop() || upright)) || (caps.is_desktop() && upright)
+            }
+            // One thing a page on phones and narrow windows, and on touch the
+            // drag across photos.
+            Guide::FollowUp(3) => size[0] < 600 || (caps.is_mobile() && size[1] < 600),
+            Guide::FollowUp(4..) => caps.is_mobile() && size[0].min(size[1]) < 600,
+            Guide::None | Guide::Tour(_) | Guide::FollowUp(_) => true,
             Guide::EffectSlides(_) => caps.picker_slides,
             Guide::Popup { opener: None, .. } => caps.is_desktop(),
             Guide::Popup {
@@ -1223,6 +1269,8 @@ impl Case {
                 | Setup::SubjectMask
                 | Setup::SubjectRefining
                 | Setup::SkyMask
+                | Setup::BrushMask
+                | Setup::LibrarySelected
                 | Setup::RetouchStrokes
                 | Setup::Snapshots
                 | Setup::SnapshotName => true,
@@ -1926,6 +1974,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     | Setup::LibraryPhotoMenu
                     | Setup::LibrarySelecting
                     | Setup::LibrarySelectByList
+                    | Setup::LibrarySelected
                     | Setup::LibraryBatchEdit
                     | Setup::LibraryMergeMenu
                     | Setup::LibraryMerge
@@ -2031,6 +2080,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         {
                             app.library.begin_selection();
                         }
+                        if case.setup == Setup::LibrarySelected {
+                            app.library.select_all();
+                        }
                         if case.setup == Setup::LibraryBatchEdit {
                             let photos = app.library.filmstrip_entry_indices();
                             let photos = photos
@@ -2045,6 +2097,20 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             show_review_export(&mut app, &context);
                         }
                         if case.setup == Setup::LibraryQuickPreview {
+                            // The open photo, which has a focus point for the
+                            // tutorial, whichever photo a case before tapped.
+                            let (open_name, ..) = LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO];
+                            let open = app
+                                .library
+                                .filmstrip_entry_indices()
+                                .into_iter()
+                                .filter_map(|index| app.library.filmstrip_item(index))
+                                .find(|item| item.asset.display_name == open_name)
+                                .expect("the open photo in the library");
+                            app.library.activate_id(open.asset.id);
+                            // The grid scrolls to it.
+                            run_frame(&mut app);
+                            run_frame(&mut app);
                             app.open_quick_preview();
                         }
                         if matches!(
@@ -2153,7 +2219,10 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         app.inpaint.selected_strokes.select_all(&[1, 2]);
                         app.inpaint.picking_strokes = true;
                     }
-                    Setup::MaskBrush | Setup::MaskStroke | Setup::MaskBrushRail => {
+                    Setup::MaskBrush
+                    | Setup::MaskStroke
+                    | Setup::MaskBrushRail
+                    | Setup::BrushMask => {
                         let (mask, component) = app
                             .masks
                             .stack
@@ -2372,9 +2441,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     // other frame from frame 4; the springs settle in about
                     // 0.6 s, at most 0.05 s a frame.
                     Guide::Tour(page) => 2 * page + TOUR_SETTLE_FRAMES,
-                    // It opens after 2.5 s without a press, a tenth of a
-                    // second a frame.
-                    Guide::FollowUp => 30 + TOUR_SETTLE_FRAMES,
+                    Guide::FollowUp(page) => FOLLOW_UP_FRAMES + 2 * page + TOUR_SETTLE_FRAMES,
                     // Add is tapped in frame 4 and Next from frame 8.
                     Guide::EffectSlides(page) => 2 * page + 6 + TOUR_SETTLE_FRAMES,
                     // The pointer rests from frame 6, once Portrait's sheet
@@ -2504,9 +2571,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 if matches!(case.guide, Guide::Tour(_)) {
                     app.show_tutorial();
                 }
-                if case.guide == Guide::FollowUp {
+                if matches!(case.guide, Guide::FollowUp(_)) {
                     app.preferences.guide.tutorials_enabled = true;
-                    app.preferences.guide.seen = ["mask_edit".to_owned()].into();
+                    app.preferences.guide.seen = ["library", "mask_edit"].map(str::to_owned).into();
                 }
                 // Add shows the slides as the first time; the picker alone
                 // comes as after them.
@@ -3058,8 +3125,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     }
                     // The tutorial reached its page.
                     let guide_page = match case.guide {
-                        Guide::Tour(page) | Guide::EffectSlides(page) => page,
-                        Guide::FollowUp => 1,
+                        Guide::Tour(page) | Guide::FollowUp(page) | Guide::EffectSlides(page) => {
+                            page
+                        }
                         Guide::None | Guide::Popup { .. } => 0,
                     };
                     if let (page @ 1.., true) = (guide_page, settle_frame == settle_frames - 1) {
@@ -3201,7 +3269,10 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.develop_ui.sidebar_open = open;
                 }
                 app.library.dismiss_selection_dialog();
-                if matches!(case.setup, Setup::LibraryMergeMenu | Setup::LibraryMerge) {
+                if matches!(
+                    case.setup,
+                    Setup::LibrarySelected | Setup::LibraryMergeMenu | Setup::LibraryMerge
+                ) {
                     app.library.clear_selection();
                 }
                 // Each call leaves one page of the sheet.
@@ -3323,22 +3394,42 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 for id in output.textures_delta.free.drain() {
                     renderer.free_texture(&id);
                 }
+                let mut endings = Vec::new();
+                if case.setup == Setup::MaskBrushRail {
+                    // Closes the rail's slider with a press beside the photo.
+                    let photo = crate::ui::preview::painted_photo(&context).expect("the photo");
+                    let canvas = crate::ui::preview::exposed_canvas(&context).expect("its canvas");
+                    let below = egui::pos2(
+                        canvas.right() - 8.0,
+                        egui::lerp(photo.bottom()..=canvas.bottom(), 0.5),
+                    );
+                    endings.push(vec![
+                        egui::Event::PointerMoved(below),
+                        pointer_button(below, true),
+                    ]);
+                }
                 if matches!(
                     case.setup,
-                    Setup::MaskStroke | Setup::CropTurn | Setup::AiUpdate(AiUpdateView::Hovered)
+                    Setup::MaskStroke
+                        | Setup::MaskBrushRail
+                        | Setup::CropTurn
+                        | Setup::AiUpdate(AiUpdateView::Hovered)
                 ) || matches!(case.guide, Guide::Popup { .. })
                 {
-                    // Ends the stroke or the wheel's drag, which the next case
-                    // starts without, and takes the pointer off the popup's
-                    // control or the AI update button.
+                    // Ends the press, the stroke or the wheel's drag, which
+                    // the next case starts without, and takes the pointer off
+                    // the popup's control or the AI update button.
+                    endings.push(vec![
+                        pointer_button(egui::Pos2::ZERO, false),
+                        egui::Event::PointerGone,
+                    ]);
+                }
+                for events in endings {
                     let mut released = context.run_ui(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
                             time: Some(frame_number as f64 / 10.0),
-                            events: vec![
-                                pointer_button(egui::Pos2::ZERO, false),
-                                egui::Event::PointerGone,
-                            ],
+                            events,
                             ..Default::default()
                         },
                         |ui| eframe::App::ui(&mut app, ui, &mut frame),
@@ -3359,7 +3450,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 }
                 if matches!(
                     case.setup,
-                    Setup::SubjectMask | Setup::SubjectRefining | Setup::SkyMask
+                    Setup::SubjectMask | Setup::SubjectRefining | Setup::SkyMask | Setup::BrushMask
                 ) {
                     app.masks.stack = original_masks;
                     app.sync_selected_mask_tool();
@@ -3394,6 +3485,9 @@ const MAX_GUIDE_PAGES: usize = 40;
 /// Frames a tutorial's motion takes to settle after it opens or turns a
 /// page.
 const TOUR_SETTLE_FRAMES: usize = 16;
+/// Frames in which a follow-up opens, 2.5 s after the last press at a tenth of
+/// a second a frame; Next is tapped every other frame after them.
+const FOLLOW_UP_FRAMES: usize = 30;
 /// The frame a popup case moves the pointer onto its control, once the
 /// picker it opens or Portrait's sheet has settled.
 const POPUP_POINTER_FRAME: usize = 6;
@@ -3415,7 +3509,12 @@ fn guide_events(
         labelled_widget(update, label, screen, false).ok_or(label)
     };
     Ok(match guide {
-        Guide::None | Guide::FollowUp => Vec::new(),
+        Guide::None => Vec::new(),
+        Guide::FollowUp(page) => match frame.checked_sub(FOLLOW_UP_FRAMES) {
+            Some(after) if after.is_multiple_of(2) && after / 2 + 1 < page => tap(find("Next")?),
+            Some(after) if page > 1 && after + 3 == 2 * page => vec![egui::Event::PointerGone],
+            _ => Vec::new(),
+        },
         Guide::Tour(page) if frame >= 4 && frame.is_multiple_of(2) && frame / 2 <= page => {
             tap(find("Next")?)
         }
