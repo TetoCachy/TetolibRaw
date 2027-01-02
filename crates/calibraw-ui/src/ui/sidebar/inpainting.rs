@@ -413,7 +413,9 @@ impl Sidebar {
         crate::ui::sheet_reveal::reveal_to(ui, ui.min_rect().bottom());
 
         if app.inpaint.tool.retouch().is_some() {
+            let source_top = ui.cursor().top();
             Self::show_inpaint_source_card(ui, app, frame);
+            anchors::mark_block(ui, Anchor::RetouchSource, source_top);
         }
 
         if app.preview.gpu_pipeline.is_none() {

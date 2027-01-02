@@ -1026,13 +1026,8 @@ impl Sidebar {
         }
         // Without people yet, the tutorial about them waits.
         if choosable && !people.people.is_empty() {
-            // A mark scrolls into view only if it fits the panel, and a phone's
-            // sheet is lower than all parts: then only the first are marked,
-            // with room to spare, as egui scrolls a little too far.
-            let height = (ui.min_rect().bottom() - parts_top).min(ui.clip_rect().height() * 0.75);
-            let shown = egui::Rangef::new(parts_top, parts_top + height);
-            let parts = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), shown);
-            anchors::mark(ui, Anchor::PeopleParts, parts);
+            // A phone's sheet is lower than all parts.
+            anchors::mark_start(ui, Anchor::PeopleParts, parts_top);
         }
         if people.parts.len() > 1
             && moduwu_design::secondary_button(ui, tr("Separate masks"))

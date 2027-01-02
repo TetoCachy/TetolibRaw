@@ -931,7 +931,8 @@ others.
   puts it, and mark it where the view draws it with one line:
   `guide::anchors::mark(ui, Anchor::…, rect)` (clipped to `ui.clip_rect()`;
   it scrolls the panel when a page wants it), `mark_block` for a block whose
-  top you know, or `mark_rect` for a rect the caller already clipped. Marking
+  top you know, `mark_start` for one that may be higher than its panel, or
+  `mark_rect` for a rect the caller already clipped. Marking
   costs nothing while no tutorial runs.
 - Page or tour: pages are lists of `Spot`s in `Tour::full_pages`, at most
   `MAX_SPOTS` each. A spot whose anchor a layout does not draw is left out,

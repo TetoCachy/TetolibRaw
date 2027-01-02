@@ -445,7 +445,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 137] = [
+const CASES: [Case; 143] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -948,6 +948,20 @@ const CASES: [Case; 137] = [
         ..case("tour-selection-4", AppTab::Library, SidebarTab::Adjustments)
     },
     Case {
+        setup: Setup::LibraryFocusCrops,
+        guide: Guide::FollowUp(1),
+        ..case("tour-focus-crops", AppTab::Library, SidebarTab::Adjustments)
+    },
+    Case {
+        setup: Setup::LibraryFocusCrops,
+        guide: Guide::FollowUp(2),
+        ..case(
+            "tour-focus-crops-2",
+            AppTab::Library,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
         setup: Setup::LibraryQuickPreview,
         guide: Guide::Tour(1),
         ..case(
@@ -1061,6 +1075,32 @@ const CASES: [Case; 137] = [
         ..case("tour-retouch", AppTab::Develop, SidebarTab::Inpainting)
     },
     Case {
+        guide: Guide::FollowUp(1),
+        ..case(
+            "tour-retouch-source",
+            AppTab::Develop,
+            SidebarTab::Inpainting,
+        )
+    },
+    Case {
+        guide: Guide::FollowUp(2),
+        ..case(
+            "tour-retouch-source-2",
+            AppTab::Develop,
+            SidebarTab::Inpainting,
+        )
+    },
+    Case {
+        setup: Setup::Snapshots,
+        guide: Guide::FollowUp(1),
+        ..case("tour-history", AppTab::Develop, SidebarTab::History)
+    },
+    Case {
+        setup: Setup::Snapshots,
+        guide: Guide::FollowUp(2),
+        ..case("tour-history-2", AppTab::Develop, SidebarTab::History)
+    },
+    Case {
         guide: Guide::Tour(1),
         ..case("tour-export", AppTab::Develop, SidebarTab::Export)
     },
@@ -1168,31 +1208,43 @@ impl Setup {
 
 impl Case {
     /// Whether a device with `caps` and a window of `size` pixels has the
-    /// case.
-    fn applies(&self, caps: PlatformCaps, size: [u32; 2]) -> bool {
+    /// case, at 100 % or its `largest` interface size.
+    fn applies(&self, caps: PlatformCaps, size: [u32; 2], largest: bool) -> bool {
+        // Tutorials point at one thing a page on phones and in such windows.
+        let narrow = size[0] < 600 || (caps.is_mobile() && size[1] < 600);
         // The effect picker opens from the docked panel's Add effect.
         let guide = match self.guide {
-            // Quick preview's has a page about keys with a pointer only, and
-            // narrow screens point at one thing a page.
+            // Quick preview's has a page about keys with a pointer only.
             Guide::Tour(page) if self.setup == Setup::LibraryQuickPreview => {
-                let narrow = size[0] < 600 || (caps.is_mobile() && size[1] < 600);
                 page <= 2 || narrow || (page == 3 && caps.is_desktop())
             }
-            // One thing a page on phones and narrow windows.
-            Guide::Tour(3..) if self.setup == Setup::SubjectRefining => {
-                size[0] < 600 || (caps.is_mobile() && size[1] < 600)
-            }
-            // On touch only the rail over an upright photo sets the brush; a
-            // narrow window has it besides the pointer's drag.
-            Guide::FollowUp(page) if self.setup == Setup::BrushMask => {
+            Guide::Tour(3..) if self.setup == Setup::SubjectRefining => narrow,
+            Guide::FollowUp(page) => {
                 let upright = size[0] < size[1];
-                (page == 1 && (caps.is_desktop() || upright)) || (caps.is_desktop() && upright)
+                let pointer = caps.is_desktop();
+                page <= match self.setup {
+                    // On touch also the drag across photos.
+                    Setup::LibrarySelected if narrow => 3 + usize::from(!pointer),
+                    Setup::LibrarySelected | Setup::LibraryFocusCrops => 2,
+                    // Docked, History shows where its panel fits beside the
+                    // photo.
+                    Setup::Snapshots => {
+                        let size = egui::vec2(size[0] as f32, size[1] as f32);
+                        let docked = crate::ui::layout::DevelopArrangement::of(caps, size, 1.0)
+                            == crate::ui::layout::DevelopArrangement::Docked;
+                        let fits = size.x >= 1280.0 && !largest;
+                        2 * usize::from(!docked || fits)
+                    }
+                    // On touch only the rail over an upright photo sets the
+                    // brush; a narrow window has it and the pointer's drag.
+                    Setup::BrushMask => usize::from(pointer) + usize::from(upright),
+                    _ if self.sidebar == SidebarTab::Inpainting => {
+                        1 + usize::from(narrow && pointer)
+                    }
+                    _ => 1,
+                }
             }
-            // One thing a page on phones and narrow windows, and on touch the
-            // drag across photos.
-            Guide::FollowUp(3) => size[0] < 600 || (caps.is_mobile() && size[1] < 600),
-            Guide::FollowUp(4..) => caps.is_mobile() && size[0].min(size[1]) < 600,
-            Guide::None | Guide::Tour(_) | Guide::FollowUp(_) => true,
+            Guide::None | Guide::Tour(_) => true,
             Guide::EffectSlides(_) => caps.picker_slides,
             Guide::Popup { opener: None, .. } => caps.is_desktop(),
             Guide::Popup {
@@ -1472,7 +1524,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
     for theme in &THEMES {
         for (size, dimensions, caps, largest) in SIZES {
             for case in CASES.iter().filter(|case| {
-                covered(theme, size, largest, case) && case.applies(caps, dimensions)
+                covered(theme, size, largest, case) && case.applies(caps, dimensions, largest)
             }) {
                 let name = format!("{}/{size}/{}.png", theme.name, case.name);
                 if selected(&name) {
@@ -2573,8 +2625,12 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.show_tutorial();
                 }
                 if matches!(case.guide, Guide::FollowUp(_)) {
+                    // A tablet has the panel closed at first.
+                    app.develop_ui.side_panel_open |= history_beside;
                     app.preferences.guide.tutorials_enabled = true;
-                    app.preferences.guide.seen = ["library", "mask_edit"].map(str::to_owned).into();
+                    app.preferences.guide.seen = ["library", "edit", "mask_edit", "retouch"]
+                        .map(str::to_owned)
+                        .into();
                 }
                 // Add shows the slides as the first time; the picker alone
                 // comes as after them.
@@ -3265,6 +3321,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     app.set_feature_popups_enabled(false);
                     app.preferences.guide.tutorials_enabled = false;
                     app.preferences.guide.seen.clear();
+                    app.develop_ui.side_panel_open = caps.is_desktop();
                 }
                 if let Some(open) = sidebar_was_open {
                     app.develop_ui.sidebar_open = open;

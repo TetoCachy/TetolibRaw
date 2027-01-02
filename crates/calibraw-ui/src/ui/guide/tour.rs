@@ -29,6 +29,12 @@ pub(crate) enum Tour {
     Brush,
     /// Several photos selected in the library.
     Selection,
+    /// Clone or Heal picked, with the source found by CalibRaw.
+    RetouchSource,
+    /// The edit history, in Develop's left panel or its tool sheet.
+    History,
+    /// The library's grid with Focus crops on.
+    FocusCrops,
     Retouch,
     Export,
 }
@@ -88,15 +94,17 @@ impl Tour {
             Self::AiMaskFix => "ai_mask_fix",
             Self::Brush => "brush",
             Self::Selection => "selection",
+            Self::RetouchSource => "retouch_source",
+            Self::History => "history",
+            Self::FocusCrops => "focus_crops",
             Self::Retouch => "retouch",
             Self::Export => "export",
         }
     }
 
-    /// What a view must show, one of these, for the tutorial to start: the
-    /// grid's photos, the photo in Quick preview, the mask kinds or the
-    /// selected mask's controls, which the tutorial is mostly about. Others,
-    /// with none, start once anything they point at shows.
+    /// What a view must show, one of these, for the tutorial to start: what
+    /// it is mostly about. One with none starts once anything it points at
+    /// shows.
     pub(crate) const fn needs(self) -> &'static [Anchor] {
         match self {
             Self::Library => &[Anchor::LibraryGrid],
@@ -109,6 +117,9 @@ impl Tour {
             // offer no parts.
             Self::PeopleMask => &[Anchor::PeopleChips, Anchor::PeopleParts],
             Self::Selection => &[Anchor::SelectByList],
+            Self::RetouchSource => &[Anchor::RetouchSource],
+            Self::History => &[Anchor::HistorySteps],
+            Self::FocusCrops => &[Anchor::LibraryGrid],
             _ => &[],
         }
     }
@@ -486,6 +497,55 @@ impl Tour {
                     more,
                 ]
             }
+            Self::RetouchSource => {
+                let mut page = vec![spot(
+                    Anchor::RetouchSource,
+                    tr("Source"),
+                    pick(
+                        tr("Auto finds an area to copy from for each stroke. Next source tries another one."),
+                        tr("Auto finds an area to copy from for each stroke. Next source tries another one. To choose it yourself, pick Manual, then Set source on canvas."),
+                    ),
+                )];
+                if !touch {
+                    page.push(spot(
+                        Anchor::Photo,
+                        tr("Choose the source yourself"),
+                        tr("Ctrl-click (Command-click on macOS) or right-click the photo where Clone or Heal should copy from."),
+                    ));
+                }
+                vec![page]
+            }
+            // A page each: many snapshots push the steps out of the panel.
+            Self::History => vec![
+                vec![spot(
+                    Anchor::HistorySteps,
+                    tr("History"),
+                    pick(
+                        tr("Rest the pointer on a step to preview it, and click it to return to it. Right-click one to save it as a snapshot."),
+                        tr("Tap a step to return to it. Touch and hold one to save it as a snapshot."),
+                    ),
+                )],
+                vec![spot(
+                    Anchor::Snapshots,
+                    tr("Snapshots"),
+                    pick(
+                        tr("The plus saves your edit as it is now. Click a snapshot to return to it."),
+                        tr("The plus saves your edit as it is now. Tap a snapshot to return to it."),
+                    ),
+                )],
+            ],
+            Self::FocusCrops => vec![
+                vec![spot(
+                    Anchor::LibraryGrid,
+                    tr("Focus crops"),
+                    tr("Each photo shows the place where the camera focused, at 100%. A crosshair marks the sharpest of a burst, a drop one that may be soft."),
+                )],
+                vec![spot(
+                    Anchor::LibraryFilter,
+                    tr("Find soft photos"),
+                    tr("Possibly soft in this menu shows only the photos with a drop."),
+                )],
+            ],
             Self::Retouch => vec![vec![
                 spot(
                     Anchor::RetouchTools,
