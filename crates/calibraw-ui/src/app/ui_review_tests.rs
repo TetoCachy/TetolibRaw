@@ -432,7 +432,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 121] = [
+const CASES: [Case; 125] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -915,6 +915,42 @@ const CASES: [Case; 121] = [
         ..case("tour-library-3", AppTab::Library, SidebarTab::Adjustments)
     },
     Case {
+        setup: Setup::LibraryQuickPreview,
+        guide: Guide::Tour(1),
+        ..case(
+            "tour-quick-preview",
+            AppTab::Library,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
+        setup: Setup::LibraryQuickPreview,
+        guide: Guide::Tour(2),
+        ..case(
+            "tour-quick-preview-2",
+            AppTab::Library,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
+        setup: Setup::LibraryQuickPreview,
+        guide: Guide::Tour(3),
+        ..case(
+            "tour-quick-preview-3",
+            AppTab::Library,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
+        setup: Setup::LibraryQuickPreview,
+        guide: Guide::Tour(4),
+        ..case(
+            "tour-quick-preview-4",
+            AppTab::Library,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
         guide: Guide::Tour(1),
         ..case("tour-edit", AppTab::Develop, SidebarTab::Adjustments)
     },
@@ -1061,6 +1097,12 @@ impl Case {
     fn applies(&self, caps: PlatformCaps, size: [u32; 2]) -> bool {
         // The effect picker opens from the docked panel's Add effect.
         let guide = match self.guide {
+            // Quick preview's has a page about keys with a pointer only, and
+            // narrow screens point at one thing a page.
+            Guide::Tour(page) if self.setup == Setup::LibraryQuickPreview => {
+                let narrow = size[0] < 600 || (caps.is_mobile() && size[1] < 600);
+                page <= 2 || narrow || (page == 3 && caps.is_desktop())
+            }
             Guide::None | Guide::Tour(_) => true,
             Guide::EffectSlides(_) => caps.picker_slides,
             Guide::Popup { opener: None, .. } => caps.is_desktop(),

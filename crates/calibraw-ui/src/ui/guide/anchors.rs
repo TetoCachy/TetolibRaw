@@ -21,6 +21,20 @@ pub(crate) enum Anchor {
     /// The menu that opens Quick preview where the header has no room for its
     /// button.
     LibraryQuickPreviewMenu,
+    /// The photo in Quick preview, marked while all of it shows and once it
+    /// has been read.
+    QuickPreviewPhoto,
+    /// The button that shows or hides the focus in Quick preview.
+    QuickPreviewFocus,
+    /// The button that opens the next photo in Quick preview.
+    QuickPreviewNext,
+    /// Quick preview's rating, flag and label.
+    QuickPreviewRating,
+    /// The focus point at 100% in a corner of Quick preview.
+    QuickPreviewInset,
+    /// The photo's number and name in Quick preview, and between them how it
+    /// compares with its burst.
+    QuickPreviewTitle,
     /// The top bar's Library and Develop switch.
     AppTabs,
     /// The photo on the Develop canvas.
@@ -65,10 +79,13 @@ pub(crate) enum Anchor {
 impl Anchor {
     const COUNT: usize = Self::ExportAction as usize + 1;
 
-    const fn bit(self) -> u32 {
+    const fn bit(self) -> u64 {
         1 << self as u32
     }
 }
+
+// Each anchor has a bit of its own.
+const _: () = assert!(Anchor::COUNT <= u64::BITS as usize);
 
 /// A mark: the rect drawn, the clip it was drawn in and the pass it was
 /// drawn in.
@@ -79,12 +96,22 @@ struct Marked {
     pass: u64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct Registry {
     marking: bool,
     /// The anchors the shown tutorial page points at, as [`Anchor::bit`]s.
-    wanted: u32,
+    wanted: u64,
     marks: [Option<Marked>; Anchor::COUNT],
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            marking: false,
+            wanted: 0,
+            marks: [None; Anchor::COUNT],
+        }
+    }
 }
 
 fn registry_id() -> egui::Id {

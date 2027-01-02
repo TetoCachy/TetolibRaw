@@ -218,6 +218,7 @@ impl CalibRawApp {
     /// The tutorial of the screen shown, if it has one.
     fn screen_tour(&self) -> Option<Tour> {
         match self.ui.active_tab {
+            AppTab::Library if self.library.quick_preview_open() => Some(Tour::QuickPreview),
             AppTab::Library => Some(Tour::Library),
             AppTab::Develop => match self.ui.sidebar_tab {
                 SidebarTab::Adjustments => Some(Tour::Edit),
@@ -269,13 +270,33 @@ impl CalibRawApp {
     }
 
     /// The user is not in the middle of something: no task, menu or popup,
-    /// no press, no typing.
+    /// no press of the pointer or of a key that moves, opens or closes, no
+    /// typing.
     fn user_idle(&self, ctx: &egui::Context) -> bool {
+        // egui names a key by what it types, so one pressed with Shift and let
+        // go without it counts as held on: only keys Shift does not rename.
+        const KEYS: [egui::Key; 11] = [
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::ArrowDown,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::Space,
+            egui::Key::Enter,
+            egui::Key::Escape,
+        ];
         !self.android_foreground_task_active()
             && !egui::Popup::is_any_open(ctx)
             && !moduwu_design::menu_sheet_open(ctx)
             && !ctx.egui_wants_keyboard_input()
-            && !ctx.input(|input| input.pointer.any_down() || input.any_touches())
+            && !ctx.input(|input| {
+                input.pointer.any_down()
+                    || input.any_touches()
+                    || KEYS.into_iter().any(|key| input.key_down(key))
+            })
     }
 
     /// What a tutorial not shown yet does this frame. One asked for starts at

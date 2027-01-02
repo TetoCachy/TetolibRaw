@@ -9,6 +9,8 @@ use crate::i18n::tr;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tour {
     Library,
+    /// Quick preview, in place of the library's grid.
+    QuickPreview,
     Edit,
     Presets,
     Crop,
@@ -63,6 +65,7 @@ impl Tour {
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Library => "library",
+            Self::QuickPreview => "quick_preview",
             Self::Edit => "edit",
             Self::Presets => "presets",
             Self::Crop => "crop",
@@ -74,11 +77,13 @@ impl Tour {
     }
 
     /// What a view must show for the tutorial to start: the grid's photos,
-    /// the mask kinds or the selected mask's controls, which the tutorial is
-    /// mostly about. Others start once anything they point at shows.
+    /// the photo in Quick preview, the mask kinds or the selected mask's
+    /// controls, which the tutorial is mostly about. Others start once
+    /// anything they point at shows.
     pub(crate) const fn needs(self) -> Option<Anchor> {
         match self {
             Self::Library => Some(Anchor::LibraryGrid),
+            Self::QuickPreview => Some(Anchor::QuickPreviewPhoto),
             Self::Masks => Some(Anchor::MaskKinds),
             Self::MaskEdit => Some(Anchor::MaskAdjustments),
             _ => None,
@@ -157,6 +162,50 @@ impl Tour {
                     ),
                 ],
             ],
+            Self::QuickPreview => {
+                let mut pages = vec![vec![
+                    spot(
+                        Anchor::QuickPreviewPhoto,
+                        tr("Look closer"),
+                        pick(
+                            tr("Click a spot to see it at 100% and drag to look around. Click again for the whole photo. Your edits don't show here."),
+                            tr("Swipe for the next photo. Tap a spot to see it at 100% and drag to look around. Tap again for the whole photo. Your edits don't show here."),
+                        ),
+                    ),
+                    spot(
+                        Anchor::QuickPreviewFocus,
+                        tr("Focus"),
+                        tr("Green outlines mark what is sharp, the box where the camera focused."),
+                    ),
+                ]];
+                if !touch {
+                    pages.push(vec![
+                        spot(
+                            Anchor::QuickPreviewNext,
+                            tr("Keyboard"),
+                            tr("The arrow keys go through the photos, Space shows the focus point at 100%, Enter opens Develop and Esc closes Quick preview."),
+                        ),
+                        spot(
+                            Anchor::QuickPreviewRating,
+                            tr("Rate as you go"),
+                            tr("Hold Shift with a rating, flag or label key to go on to the next photo."),
+                        ),
+                    ]);
+                }
+                pages.push(vec![
+                    spot(
+                        Anchor::QuickPreviewInset,
+                        tr("Focus point"),
+                        tr("Opens the photo at 100% where the camera focused."),
+                    ),
+                    spot(
+                        Anchor::QuickPreviewTitle,
+                        tr("Bursts"),
+                        tr("A mark before the name shows the sharpest photo of a burst, and photos that may be soft."),
+                    ),
+                ]);
+                pages
+            }
             Self::Edit => vec![
                 vec![
                     spot(
