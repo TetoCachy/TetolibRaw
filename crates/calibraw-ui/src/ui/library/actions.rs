@@ -957,6 +957,24 @@ fn body_text_width(ui: &Ui, text: String) -> f32 {
         .x
 }
 
+/// The width of what the selection bar always shows but ⋯: `count_label`,
+/// Select all, Select by list, ✕ and the separators.
+fn selection_bar_fixed_width(ui: &Ui, count_label: String) -> f32 {
+    let spacing = moduwu_design::SPACE_SM;
+    let icon = moduwu_design::toolbar_icon_size().x + spacing;
+    body_text_width(ui, count_label) + spacing + 3.0 * icon + BAR_SEPARATOR_SPACING + spacing
+}
+
+/// Whether the selection bar at its narrowest fits between two controls that
+/// are `width` apart.
+pub(crate) fn selection_bar_fits(ui: &Ui, app: &CalibRawApp, width: f32) -> bool {
+    let count_label = app.library.selected_count().to_string();
+    let more = moduwu_design::labelled_icon_button_width(ui, "");
+    let frame = 2.0 * (moduwu_design::SPACE_SM + 1.0);
+    let bar = frame + selection_bar_fixed_width(ui, count_label) + more;
+    bar + 2.0 * moduwu_design::SPACE_XS <= width
+}
+
 /// Labels when all of them fit in `room`, otherwise as many icons as fit
 /// beside the More button.
 fn selection_bar_layout(ui: &Ui, actions: &[BarAction], room: f32) -> BarLayout {
@@ -1092,8 +1110,6 @@ pub(crate) fn show_selection_action_bar(
                     ui.spacing_mut().interact_size.y =
                         moduwu_design::labelled_icon_button_height(ui.ctx());
                     let spacing = ui.spacing().item_spacing.x;
-                    let icon = moduwu_design::toolbar_icon_size().x + spacing;
-                    let separator = BAR_SEPARATOR_SPACING + spacing;
                     // A phone gives the room to its labelled buttons.
                     let count_label =
                         if phone || bounds.width() < SELECTION_BAR_COUNT_LABEL_BREAKPOINT {
@@ -1104,11 +1120,7 @@ pub(crate) fn show_selection_action_bar(
                     // The count, Select all, Select by list, ⋯, ✕ and the
                     // separators always show; the rating, where it fits beside
                     // them, and the actions share what is left.
-                    let fixed = body_text_width(ui, count_label.clone())
-                        + spacing
-                        + 2.0 * icon
-                        + separator
-                        + icon;
+                    let fixed = selection_bar_fixed_width(ui, count_label.clone());
                     let shown = if phone {
                         &actions[..actions.len().min(1)]
                     } else {
@@ -1116,7 +1128,9 @@ pub(crate) fn show_selection_action_bar(
                     };
                     let room =
                         bounds.width() - 2.0 * (BAR_OUTER_MARGIN + inner_margin + 1.0) - fixed;
-                    let review = super::review::COMPACT_REVIEW_EDITOR_WIDTH + spacing + separator;
+                    let review = super::review::COMPACT_REVIEW_EDITOR_WIDTH
+                        + BAR_SEPARATOR_SPACING
+                        + 2.0 * spacing;
                     let more_width = moduwu_design::labelled_icon_button_width(ui, "") + spacing;
                     let rates = !phone && room >= review + more_width;
                     let room = if rates { room - review } else { room };

@@ -50,7 +50,7 @@ pub(in crate::ui::preview) fn crop_wheel_rect(ctx: &egui::Context, canvas: Rect)
         return None;
     }
     // Compare floats over the photo in the overlay layouts only; a docked
-    // canvas has the filmstrip toggle in its corner instead.
+    // canvas has the filmstrip's controls in its corners instead.
     let side = if photo_control(ctx).is_some() {
         OVERLAY_INSET
     } else {

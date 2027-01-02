@@ -560,7 +560,7 @@ canvases, mask cards, and colour controls in their existing components.
 - The floating mask list and side strip of the docked arrangement sit in the
   canvas corner the user moves them to (drag the handle at their top and
   release towards a quadrant, or pick a corner from the handle's menu),
-  below the histogram overlay and above the filmstrip toggle. Kind pickers
+  below the histogram overlay and above the filmstrip's controls. Kind pickers
   open left of a right-hand list or strip and below or above a left-hand
   one. A new control that owns a corner of the docked canvas joins the
   list's reserved rects in `Sidebar::mask_list_on_canvas`.
@@ -669,7 +669,10 @@ canvases, mask cards, and colour controls in their existing components.
   waiting. Anything else, such as an edit under the Edits filter, only takes
   the photo out of the filmstrip, so nothing switches photos during an edit.
   What is in view stays in place while the filmstrip's photos change
-  (`FilmstripScroll`).
+  (`FilmstripScroll`). While it shows, the Library's Sort & filter sits on its
+  edge (`show_sort_filter`), selected and with a dot while a filter is active. A
+  filename search counts as one there, as its field shows only in the Library,
+  and Clear filters clears it too.
 - The grid and the filmstrip share one selection (`LibrarySelection`) and
   select through `TileSelection`: the check circle, clicks with Ctrl (Command)
   or Shift, any click while selecting, and on touch screens a long press, which
@@ -686,7 +689,8 @@ canvases, mask cards, and colour controls in their existing components.
   with the open photo, and so do the keys while the filmstrip is hidden.
   The Library's selection bar (`show_selection_action_bar`) shows over the
   bottom of Develop's canvas too, with every action for several photos, and
-  what else floats there keeps clear of it (`preview::lower_control`). On touch
+  what else floats there keeps clear of it (`preview::lower_control`). It sits
+  between the filmstrip's controls, or above them in a narrow window. On touch
   devices, where the filmstrip has no photo menu, its More compares with the
   one photo selected.
 - A library action must not assume that the Library shows, nor lose an edit of

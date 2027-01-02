@@ -10,10 +10,6 @@ mod capture;
 pub(super) use capture::Equipment;
 use capture::{name_label, CaptureFilter, NameChoices, FOCAL_LENGTH_RANGES, ISO_RANGES};
 
-/// Lists the cameras or lenses the library's photos name, asked for only
-/// while that filter is open.
-type EquipmentNames<'a> = &'a dyn Fn(Equipment) -> BTreeSet<Option<String>>;
-
 /// An empty selection means all values; choices within a group are combined with OR.
 /// The groups and the filename search are combined with AND.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -213,16 +209,23 @@ fn sort_key_icon(key: LibrarySortKey) -> &'static str {
 /// platform: what to sort by as a list that closes the menu once a choice is
 /// made, and the direction as a switch below it; the RAW + JPEG switch; the
 /// rating, flag, label, edit and capture filters, whose lists stay open for
-/// several choices; Clear filters; and, where the header has no room for the View menu, its
-/// options. Only a list closes the menu, so a sheet gets a close button.
+/// several choices; Clear filters, which clears the filename search too where
+/// its field does not show; and, where the header has no room for the View menu,
+/// its options. Only a list closes the menu, so a sheet gets a close button.
 fn sort_filter_menu(
     ui: &mut Ui,
-    sort: &mut LibrarySortOrder,
-    filter: &mut LibraryPhotoFilter,
-    equipment_names: EquipmentNames<'_>,
-    stack_raw_companions: &mut bool,
-    compact_view: Option<&mut LibraryView>,
+    library: &LibraryState,
+    choices: &mut SortFilterChoices,
+    place: SortFilterPlace,
 ) {
+    let SortFilterChoices {
+        sort,
+        filter,
+        stack_raw_companions,
+        view,
+        lists_equipment,
+        clear,
+    } = choices;
     moduwu_design::menu_title_with_close(ui, tr("Sort & filter"));
     let sort_icon = match sort.direction {
         LibrarySortDirection::Ascending => bold::SORT_ASCENDING,
@@ -304,7 +307,11 @@ fn sort_filter_menu(
     ] {
         let item = filter_item(label, icon, choices.short_summary());
         moduwu_design::submenu(ui, item, |ui| {
-            name_filter_menu(ui, choices, || equipment_names(equipment));
+            *lists_equipment = true;
+            name_filter_menu(ui, choices, library.equipment_names(equipment));
+            if library.equipment_unread() {
+                menu_note(ui, tr("Loading photos…"));
+            }
         });
     }
     let item = filter_item(tr("ISO"), bold::SUN, filter.iso_summary());
@@ -337,11 +344,20 @@ fn sort_filter_menu(
         "Shows photos that are softer than the best of their burst, or not sharp anywhere. \
              Photos appear as they are checked.",
     ));
-    let clear_item = MenuItem::new(tr("Clear filters")).icon(bold::ARROW_COUNTER_CLOCKWISE);
-    if ui.add_enabled(filter.active(), clear_item).clicked() {
-        *filter = LibraryPhotoFilter::default();
+    if place.in_filmstrip() && library.filters_wait_for_focus() {
+        menu_note(ui, tr("The focus check continues in the Library"));
     }
-    if let Some(view) = compact_view {
+    let searches = place.in_filmstrip() && library.search_active();
+    let clear_item = MenuItem::new(if searches {
+        tr("Clear search & filters")
+    } else {
+        tr("Clear filters")
+    })
+    .icon(bold::ARROW_COUNTER_CLOCKWISE);
+    *clear = ui
+        .add_enabled(filter.active() || searches, clear_item)
+        .clicked();
+    if matches!(place, SortFilterPlace::NarrowLibrary) {
         ui.separator();
         view_menu_items(ui, view);
     }
@@ -487,15 +503,11 @@ const NAME_LIST_HEIGHT: f32 = 320.0;
 
 /// "All", then the cameras or lenses in the library, which `names` lists;
 /// several can be chosen.
-fn name_filter_menu(
-    ui: &mut Ui,
-    choices: &mut NameChoices,
-    names: impl FnOnce() -> BTreeSet<Option<String>>,
-) {
+fn name_filter_menu(ui: &mut Ui, choices: &mut NameChoices, names: BTreeSet<Option<String>>) {
     if all_row(ui, choices.any()) {
         choices.clear();
     }
-    let offered = choices.offered(names());
+    let offered = choices.offered(names);
     let rows = |ui: &mut Ui| {
         for name in offered {
             let item = MenuItem::new(name_label(&name)).selected(choices.has(&name));
@@ -514,67 +526,99 @@ fn name_filter_menu(
     }
 }
 
-/// How Sort & filter shows in the header. Either button is as tall as the
-/// filename search beside it, and selected while a filter is active.
-pub(super) enum SortFilterButton<'a> {
-    /// The icon and label.
-    Labelled,
-    /// The icon alone, for a narrow library whose menu also holds the View
-    /// options.
-    Icon(&'a mut LibraryView),
+/// A small line under the menu row that it is about.
+fn menu_note(ui: &mut Ui, text: &str) {
+    ui.add_space(moduwu_design::SPACE_XXS);
+    ui.horizontal(|ui| {
+        ui.add_space(moduwu_design::SPACE_SM);
+        ui.weak(egui::RichText::new(text).small());
+    });
+}
+
+/// Marks the filmstrip's button while a filter is active. Its fill alone would
+/// look like that of the filmstrip's toggle, which is on too.
+fn paint_filter_dot(ui: &Ui, button: egui::Rect) {
+    const RADIUS: f32 = 3.0;
+    let center = button.right_top() + egui::vec2(-2.0 * RADIUS, 2.0 * RADIUS);
+    ui.painter()
+        .circle_filled(center, RADIUS, ui.visuals().strong_text_color());
+}
+
+/// Where Sort & filter shows. Its button is selected while a filter is active.
+#[derive(Clone, Copy)]
+pub(super) enum SortFilterPlace {
+    /// The icon and label, as tall as the filename search beside it.
+    Header,
+    /// The icon alone, as tall, for a narrow library whose menu also holds the
+    /// View options.
+    NarrowLibrary,
+    /// The icon alone, in this size, for Develop's filmstrip. The library's
+    /// filename search shows nowhere there, so it counts as a filter.
+    Filmstrip(egui::Vec2),
+}
+
+impl SortFilterPlace {
+    const fn in_filmstrip(self) -> bool {
+        matches!(self, Self::Filmstrip(_))
+    }
+}
+
+/// What Sort & filter shows and changes.
+pub(super) struct SortFilterChoices {
+    pub(super) sort: LibrarySortOrder,
+    pub(super) filter: LibraryPhotoFilter,
+    pub(super) stack_raw_companions: bool,
+    pub(super) view: LibraryView,
+    /// The cameras or lenses were listed.
+    pub(super) lists_equipment: bool,
+    /// Clear filters was chosen.
+    pub(super) clear: bool,
 }
 
 pub(super) fn sort_filter_popup(
     ui: &mut Ui,
-    sort: &mut LibrarySortOrder,
-    filter: &mut LibraryPhotoFilter,
-    equipment_names: EquipmentNames<'_>,
-    stack_raw_companions: &mut bool,
-    button: SortFilterButton<'_>,
+    library: &LibraryState,
+    choices: &mut SortFilterChoices,
+    place: SortFilterPlace,
 ) {
-    let kind = if filter.active() {
+    let name = tr("Sort & filter");
+    let icon = moduwu_design::Icon::Sliders;
+    let searches = place.in_filmstrip() && library.search_active();
+    let active = choices.filter.active() || searches;
+    let kind = if active {
         moduwu_design::ButtonKind::Selected
     } else {
         moduwu_design::ButtonKind::Secondary
     };
-    let icon = moduwu_design::Icon::Sliders;
-    let (response, compact_view) = match button {
-        SortFilterButton::Icon(view) => (
-            moduwu_design::large_icon_button(ui, kind, icon, tr("Sort & filter")),
-            Some(view),
-        ),
-        SortFilterButton::Labelled => (
-            moduwu_design::large_labelled_icon_button(
-                ui,
-                kind,
-                Some(icon),
-                tr("Sort & filter"),
-                None,
-            ),
-            None,
-        ),
-    };
-    let response = response.on_hover_text(format!(
-        "{}{}",
-        sort.label(),
-        if filter.active() {
-            format!(" · {}", filter.summary())
-        } else {
-            String::new()
+    let response = match place {
+        SortFilterPlace::Header => {
+            moduwu_design::large_labelled_icon_button(ui, kind, Some(icon), name, None)
         }
-    ));
-    anchors::mark(ui, Anchor::LibraryFind, response.rect);
-    anchors::mark(ui, Anchor::LibraryFilter, response.rect);
+        SortFilterPlace::NarrowLibrary => moduwu_design::large_icon_button(ui, kind, icon, name),
+        SortFilterPlace::Filmstrip(size) => {
+            let button = moduwu_design::ghost_icon_toggle_button(ui, icon, active, size, name);
+            if active {
+                paint_filter_dot(ui, button.rect);
+            }
+            button
+        }
+    };
+    let mut shown = choices.sort.label();
+    if choices.filter.active() {
+        shown = format!("{shown} · {}", choices.filter.summary());
+    }
+    if searches {
+        let query = library.search_query.trim();
+        shown = format!("{shown} · {}: {query}", tr("Search filenames"));
+    }
+    let response = response.on_hover_text(shown);
+    if !place.in_filmstrip() {
+        anchors::mark(ui, Anchor::LibraryFind, response.rect);
+        anchors::mark(ui, Anchor::LibraryFilter, response.rect);
+    }
     moduwu_design::dropdown_menu(&response, |ui| {
-        let menu = |ui: &mut Ui| {
-            sort_filter_menu(
-                ui,
-                sort,
-                filter,
-                equipment_names,
-                stack_raw_companions,
-                compact_view,
-            );
+        let mut menu = |ui: &mut Ui| {
+            sort_filter_menu(ui, library, choices, place);
         };
         // A sheet scrolls by itself; a popup would run out of a low window.
         if moduwu_design::menu_sheet_open(ui.ctx()) {

@@ -541,7 +541,7 @@ impl LibraryState {
                             }
                             let entry = &self.entries[index];
                             let shown = &entry.edits;
-                            let shows_render = *shown == ThumbnailEdits::Developed;
+                            let shows_present_edits = *shown == ThumbnailEdits::Developed;
                             let render_kept = entry.shows_render
                                 && (entry.texture.is_some() || entry.resident_thumbnail.is_some());
                             // The new state, and whether the tile keeps the
@@ -550,7 +550,7 @@ impl LibraryState {
                                 LoadedEdits::Developed => (ThumbnailEdits::Developed, false),
                                 // A load that started before a render was
                                 // installed does not replace it.
-                                LoadedEdits::Unedited if shows_render => continue,
+                                LoadedEdits::Unedited if shows_present_edits => continue,
                                 LoadedEdits::Unedited => (ThumbnailEdits::Unedited, false),
                                 // A failed render waits for the next scan.
                                 LoadedEdits::Stale
@@ -562,7 +562,7 @@ impl LibraryState {
                                 LoadedEdits::Stale if self.renders_saved_edits() => {
                                     (ThumbnailEdits::Rendering, render_kept)
                                 }
-                                LoadedEdits::Stale if shows_render => continue,
+                                LoadedEdits::Stale if shows_present_edits => continue,
                                 LoadedEdits::Stale => (ThumbnailEdits::Stale, false),
                             };
                             let LoadedLibraryThumbnail {

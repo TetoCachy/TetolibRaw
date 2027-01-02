@@ -9,9 +9,10 @@ use crate::ui::layout::DevelopArrangement;
 use crate::ui::library::{
     apply_library_action, library_actions_enabled, paint_copy_badge, paint_edit_badge,
     paint_glyph_badge, paint_label_strip, paint_review_badge, paint_thumbnail_selection,
-    show_selection_action_bar, shown_document_id, shown_photo_asset, take_photo_key,
-    take_review_key, thumbnail_info, BadgeSlots, Corner, EditBadge, FilmstripItem, LibraryAsset,
-    LibraryAssetId, LibraryState, TileSelection, BADGE_EDGE, MIN_BADGE_TILE_WIDTH,
+    selection_bar_fits, show_selection_action_bar, shown_document_id, shown_photo_asset,
+    take_photo_key, take_review_key, thumbnail_info, BadgeSlots, Corner, EditBadge, FilmstripItem,
+    Library, LibraryAsset, LibraryAssetId, LibraryState, TileSelection, BADGE_EDGE,
+    MIN_BADGE_TILE_WIDTH,
 };
 use crate::ui::swipe::Swipe;
 use crate::ui::{photo_contents, photo_flight};
@@ -491,47 +492,61 @@ impl Develop {
         )
     }
 
-    /// Shows or hides the filmstrip: a neutral toggle at the bottom right of
-    /// the photo `canvas`, on the filmstrip's edge whether it is open or not.
-    pub(crate) fn show_filmstrip_toggle(
+    /// Where Sort & filter shows at the bottom left of the central `panel`, or
+    /// `None` while there is no filmstrip with photos to sort.
+    pub(crate) fn filmstrip_filter_rect(
+        ctx: &egui::Context,
+        app: &CalibRawApp,
+        panel: egui::Rect,
+    ) -> Option<egui::Rect> {
+        let toggle = Self::filmstrip_toggle_rect(panel);
+        let margin = panel.right() - toggle.right();
+        let left = egui::pos2(panel.left() + margin, toggle.top());
+        (Self::filmstrip_shown(ctx, app) && app.library.has_photos())
+            .then(|| egui::Rect::from_min_size(left, toggle.size()))
+    }
+
+    /// The controls on the filmstrip's edge, over the bottom corners of the
+    /// photo `canvas`: a neutral toggle at the right that shows or hides the
+    /// filmstrip, whether it is open or not, and the library's Sort & filter at
+    /// the left while it shows.
+    pub(crate) fn show_filmstrip_controls(
         ctx: &egui::Context,
         app: &mut CalibRawApp,
         canvas: egui::Rect,
     ) {
         let size = moduwu_design::toolbar_icon_size();
+        if let Some(rect) = Self::filmstrip_filter_rect(ctx, app, canvas) {
+            show_on_canvas(ctx, "develop-filmstrip-sort-filter", rect.min, |ui| {
+                Library::show_filmstrip_sort_filter(ui, app, size);
+            });
+        }
         let origin = Self::filmstrip_toggle_rect(canvas).min;
         let open = app.develop_ui.filmstrip_open;
-        egui::Area::new(egui::Id::new("develop-filmstrip-toggle"))
-            .order(egui::Order::Middle)
-            .fixed_pos(origin)
-            .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(ui.visuals().panel_fill)
-                    .corner_radius(moduwu_design::Metrics::of(ui.ctx()).control_radius())
-                    .show(ui, |ui| {
-                        if moduwu_design::neutral_icon_toggle_button(
-                            ui,
-                            crate::ui::icons::UiIcon::Filmstrip.glyph(),
-                            open,
-                            size,
-                            if open {
-                                tr("Hide filmstrip")
-                            } else {
-                                tr("Show filmstrip")
-                            },
-                        )
-                        .clicked()
-                        {
-                            app.set_develop_filmstrip_open(!open);
-                        }
-                    });
-            });
+        show_on_canvas(ctx, "develop-filmstrip-toggle", origin, |ui| {
+            if moduwu_design::neutral_icon_toggle_button(
+                ui,
+                crate::ui::icons::UiIcon::Filmstrip.glyph(),
+                open,
+                size,
+                if open {
+                    tr("Hide filmstrip")
+                } else {
+                    tr("Show filmstrip")
+                },
+            )
+            .clicked()
+            {
+                app.set_develop_filmstrip_open(!open);
+            }
+        });
     }
 
     /// The library's bar for the photos selected in the filmstrip, over the
-    /// bottom of the docked `canvas`, beside what sits in its corners.
+    /// bottom of the docked `canvas`, between what sits in its corners, or above
+    /// that where the space between is too narrow.
     pub(crate) fn show_selection_bar(
-        ctx: &egui::Context,
+        ui: &Ui,
         app: &mut CalibRawApp,
         frame: &eframe::Frame,
         canvas: egui::Rect,
@@ -539,10 +554,18 @@ impl Develop {
         /// The bar's height with its margins, in points, and the narrowest it
         /// gets beside a mask list.
         const ROOM: egui::Vec2 = egui::vec2(320.0, 72.0);
+        let ctx = ui.ctx();
         if !Self::selects_photos(ctx, app) {
             return;
         }
-        let mut bounds = canvas.with_max_x(Self::filmstrip_toggle_rect(canvas).left());
+        let toggle = Self::filmstrip_toggle_rect(canvas);
+        let mut bounds = canvas.with_max_x(toggle.left());
+        if let Some(filter) = Self::filmstrip_filter_rect(ctx, app, canvas) {
+            bounds = bounds.with_min_x(filter.right());
+        }
+        if !selection_bar_fits(ui, app, bounds.width()) {
+            bounds = canvas.with_max_y(toggle.top());
+        }
         let list = crate::ui::preview::mask_list_rect(ctx)
             .filter(|list| list.bottom() > canvas.bottom() - ROOM.y);
         if let Some(list) = list {
@@ -865,6 +888,19 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
     if let Some(asset) = open_asset {
         open_library_asset(ui.ctx(), app, asset, frame);
     }
+}
+
+/// Shows a button over the photo, at `origin`, on the panels' fill.
+fn show_on_canvas(ctx: &egui::Context, id: &str, origin: egui::Pos2, add: impl FnOnce(&mut Ui)) {
+    egui::Area::new(egui::Id::new(id))
+        .order(egui::Order::Middle)
+        .fixed_pos(origin)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(ui.visuals().panel_fill)
+                .corner_radius(moduwu_design::Metrics::of(ui.ctx()).control_radius())
+                .show(ui, add);
+        });
 }
 
 /// The row under a photo's menu that compares the open photo with `photo`, or

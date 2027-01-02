@@ -245,6 +245,7 @@ impl LibraryState {
             chosen_copy_selection: None,
             asset_transfer: None,
             moved_open_photo: None,
+            lists_equipment: false,
             merge: None,
             merge_dialog: None,
             merge_choices: HashMap::new(),
@@ -424,19 +425,23 @@ impl LibraryState {
             .is_some_and(|index| self.shows_entry(&self.entries[index], &terms))
     }
 
-    /// Entry indices of the photos that the filters may show once the
-    /// thumbnail workers have read them in this scan.
+    /// Entry indices of the photos that the filters may show, or whose camera
+    /// and lens join the list on screen, once the thumbnail workers have read
+    /// them in this scan.
     pub(super) fn unread_entry_indices(&self) -> Vec<usize> {
         // Nobody reads them without the workers.
-        if !self.photo_filter.active() || self.request_sender.is_none() {
+        if !(self.photo_filter.active() || self.lists_equipment) || self.request_sender.is_none() {
             return Vec::new();
         }
         let terms = library_search_terms(&self.search_query);
-        let unread = |entry: &LibraryEntry| {
-            entry.thumbnail_loads_received == 0
-                && self.photo_filter.waits_for(&entry.asset.metadata)
+        let filters_wait = |entry: &LibraryEntry| {
+            self.photo_filter.waits_for(&entry.asset.metadata)
                 && library_filename_matches(&entry.lowercase_name, &terms)
                 && !self.hides_raw_companion(&entry.asset.id)
+        };
+        let unread = |entry: &LibraryEntry| {
+            entry.thumbnail_loads_received == 0
+                && (filters_wait(entry) || self.lists_equipment && entry.equipment_unread())
         };
         self.entries
             .iter()
@@ -459,6 +464,22 @@ impl LibraryState {
             .map(|entry| equipment.of(&entry.asset.metadata))
             .collect();
         names.into_iter().cloned().collect()
+    }
+
+    /// Whether [`Self::equipment_names`] may still grow, as the workers have
+    /// not read every photo yet.
+    pub(super) fn equipment_unread(&self) -> bool {
+        let unread =
+            |entry: &LibraryEntry| entry.thumbnail_loads_received == 0 && entry.equipment_unread();
+        self.request_sender.is_some() && self.entries.iter().any(unread)
+    }
+
+    /// Notes whether the cameras or lenses are on screen, whose photos the
+    /// filmstrip then reads ([`Self::read_for_filters`]).
+    pub(super) fn set_lists_equipment(&mut self, lists: bool, context: &egui::Context) {
+        if std::mem::replace(&mut self.lists_equipment, lists) != lists {
+            context.request_repaint();
+        }
     }
 
     /// Where `photo` is in the grid's order, before the photos change that

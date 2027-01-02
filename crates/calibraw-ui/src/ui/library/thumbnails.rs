@@ -53,9 +53,10 @@ impl LibraryState {
         }
     }
 
-    /// Reads a few of the photos the filters cannot judge yet, for the
-    /// filmstrip: the workers' own pass waits while Develop is open. Returns
-    /// whether some are left.
+    /// Reads a few of the photos the filters cannot judge yet, or whose camera
+    /// and lens are missing in Sort & filter's list, for the filmstrip: the
+    /// workers' own pass waits while Develop is open. Returns whether some are
+    /// left.
     pub(crate) fn read_for_filters(&mut self) -> bool {
         let unread = self.unread_entry_indices();
         let queued = unread

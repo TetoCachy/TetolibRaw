@@ -255,6 +255,8 @@ enum Setup {
     /// The filmstrip of the populated library with a filename search, which
     /// leaves some photos or none.
     FilmstripSearch(&'static str),
+    /// The filmstrip's Sort & filter tapped open during such a search.
+    FilmstripFilter,
     /// The open photo selected in the filmstrip, and another one by a tap.
     FilmstripSelecting,
     /// Another photo than the open one selected in the filmstrip, and the
@@ -453,7 +455,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 147] = [
+const CASES: [Case; 148] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -834,6 +836,11 @@ const CASES: [Case; 147] = [
             AppTab::Develop,
             SidebarTab::Adjustments,
         )
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::FilmstripFilter,
+        ..case("filmstrip-filter", AppTab::Develop, SidebarTab::Adjustments)
     },
     Case {
         document: Document::LandscapeEdited,
@@ -1295,6 +1302,7 @@ impl Case {
             && match self.setup {
                 Setup::PopulatedLibrary
                 | Setup::FilmstripSearch(_)
+                | Setup::FilmstripFilter
                 | Setup::FilmstripSelecting
                 | Setup::FilmstripPhotoMenu => {
                     self.tab == AppTab::Library
@@ -2074,6 +2082,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     }
                     Setup::PopulatedLibrary
                     | Setup::FilmstripSearch(_)
+                    | Setup::FilmstripFilter
                     | Setup::FilmstripSelecting
                     | Setup::FilmstripPhotoMenu
                     | Setup::LibraryFilter
@@ -2185,7 +2194,12 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             app.library.select_search_matches();
                             app.library.clear_search();
                         }
-                        if let Setup::FilmstripSearch(names) = case.setup {
+                        let search = match case.setup {
+                            Setup::FilmstripSearch(names) => Some(names),
+                            Setup::FilmstripFilter => Some("DSC0806"),
+                            _ => None,
+                        };
+                        if let Some(names) = search {
                             names.clone_into(app.library.search_query_mut());
                         }
                         // A tablet shows Folders beside the grid, as a desktop
@@ -2543,7 +2557,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     Setup::LibrarySelectByList => SETTLE_FRAMES + 6,
                     Setup::FilmstripSelecting => SETTLE_FRAMES + 3,
                     Setup::PanelMenu | Setup::MaskMenu | Setup::ExportProgress => SETTLE_FRAMES + 3,
-                    Setup::LibraryPhotoMenu | Setup::FilmstripPhotoMenu => SETTLE_FRAMES + 5,
+                    Setup::LibraryPhotoMenu
+                    | Setup::FilmstripPhotoMenu
+                    | Setup::FilmstripFilter => SETTLE_FRAMES + 5,
                     // On a phone the dialog opens in frame 13.
                     Setup::LibraryMergeMenu | Setup::LibraryMerge => SETTLE_FRAMES + 12,
                     // The menu opens in frame 4 and Color label is tapped in
@@ -2670,6 +2686,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         | Setup::LibraryMergeMenu
                         | Setup::LibraryMerge
                         | Setup::FilmstripPhotoMenu
+                        | Setup::FilmstripFilter
                 );
                 // So do the export indicator, the Brand list and the tutorial
                 // and popup cases.
@@ -3017,7 +3034,10 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             };
                             control.map_or_else(Vec::new, tap)
                         }
-                        (Setup::LibraryFilter, 3 | 6) if settle_frame == 3 || tall => {
+                        (Setup::LibraryFilter | Setup::FilmstripFilter, 3)
+                        | (Setup::LibraryFilter, 6)
+                            if settle_frame == 3 || tall =>
+                        {
                             let control = tr(if settle_frame == 3 {
                                 "Sort & filter"
                             } else {
@@ -3054,7 +3074,12 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             tap(labelled_widget(accessible.as_ref(), photo, screen, false)
                                 .unwrap_or_else(|| panic!("{name}: {photo} in the filmstrip")))
                         }
-                        (Setup::FilmstripSelecting | Setup::FilmstripPhotoMenu, 4) => {
+                        (
+                            Setup::FilmstripSelecting
+                            | Setup::FilmstripPhotoMenu
+                            | Setup::FilmstripFilter,
+                            4,
+                        ) => {
                             vec![egui::Event::PointerGone]
                         }
                         // The bar's More has a label where it fits.
@@ -3267,6 +3292,9 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             Setup::LibraryMergeMenu => tr("Burst denoise"),
                             Setup::LibraryMerge => tr("Light trails"),
                             Setup::FilmstripPhotoMenu => tr("Compare with this photo"),
+                            // The way out of the search, which shows nowhere
+                            // else in Develop.
+                            Setup::FilmstripFilter => tr("Clear search & filters"),
                             _ => tr("Export masks…"),
                         };
                         assert!(

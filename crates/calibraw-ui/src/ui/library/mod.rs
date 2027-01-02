@@ -91,7 +91,8 @@ pub(crate) use actions::{
     LibraryAction,
 };
 pub(crate) use actions::{
-    library_actions_enabled, photo_actions_menu, selection_bar_rect, show_selection_action_bar,
+    library_actions_enabled, photo_actions_menu, selection_bar_fits, selection_bar_rect,
+    show_selection_action_bar,
 };
 pub(crate) use adjustments::apply_imported_edit;
 pub(crate) use badges::{paint_glyph_badge, BadgeSlots, Corner, BADGE_EDGE, MIN_BADGE_TILE_WIDTH};
@@ -589,6 +590,11 @@ impl LibraryEntry {
 
     fn review(&self) -> crate::sidecar::PhotoReview {
         self.asset.metadata.review
+    }
+
+    /// Whether the scan left the photo's camera and lens unread.
+    fn equipment_unread(&self) -> bool {
+        self.asset.metadata.dimensions_hint.is_none()
     }
 }
 
@@ -1200,6 +1206,8 @@ pub(crate) struct LibraryState {
     asset_transfer: Option<FileAction<AssetTransferCompletion>>,
     /// See [`AssetTransferCompletion::open_photo`]; the app opens it again.
     moved_open_photo: Option<SidecarTarget>,
+    /// Sort & filter lists the cameras or lenses of all photos.
+    lists_equipment: bool,
     merge: Option<merge::MergeTask>,
     merge_dialog: Option<merge::MergeDialog>,
     /// By merge, the choices last confirmed or left in its dialog.

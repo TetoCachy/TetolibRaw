@@ -215,14 +215,14 @@ impl Sidebar {
     /// the corner it was moved to, or, while it is collapsed or its
     /// placement has no room for it, the side strip down that corner's
     /// edge. It stays clear of the histogram overlay and of the
-    /// `filmstrip_toggle`, and shows where its handle drags it or on its way
+    /// `filmstrip_controls`, and shows where its handle drags it or on its way
     /// to its corner.
     pub(crate) fn mask_list_on_canvas(
         app: &CalibRawApp,
         ctx: &egui::Context,
         canvas: Rect,
         docked: bool,
-        filmstrip_toggle: Rect,
+        filmstrip_controls: [Option<Rect>; 2],
     ) -> Option<(Rect, MaskListOnPhoto)> {
         if !Self::shows_mask_list(app) || docked {
             return None;
@@ -255,13 +255,11 @@ impl Sidebar {
         // the canvas: below one in its upper half, above one in its lower.
         let column = egui::Rangef::new(left, left + width);
         let (mut start, mut end) = (inner.top(), inner.bottom());
-        for reserved in [
-            Self::histogram_overlay_placement(ctx, app, inner),
-            Some(filmstrip_toggle),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|reserved| reserved.x_range().intersects(column))
+        for reserved in [Self::histogram_overlay_placement(ctx, app, inner)]
+            .into_iter()
+            .chain(filmstrip_controls)
+            .flatten()
+            .filter(|reserved| reserved.x_range().intersects(column))
         {
             if reserved.center().y < canvas.center().y {
                 start = start.max(reserved.bottom() + CONTROL_GAP);

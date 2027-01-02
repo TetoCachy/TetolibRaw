@@ -761,7 +761,10 @@ impl eframe::App for CalibRawApp {
                     ui.ctx(),
                     canvas,
                     mask_list_docked,
-                    Develop::filmstrip_toggle_rect(panel),
+                    [
+                        Some(Develop::filmstrip_toggle_rect(panel)),
+                        Develop::filmstrip_filter_rect(ui.ctx(), self, panel),
+                    ],
                 );
                 crate::ui::preview::remember_mask_list(ui.ctx(), list.map(|(rect, _)| rect));
                 // Compare sits in the top bar here, not over the photo.
@@ -776,7 +779,7 @@ impl eframe::App for CalibRawApp {
                 surfaces.round_canvas_corners(ui, canvas, filmstrip_shown);
                 // Once the photo's frame is drawn: opening the next one closes it.
                 crate::ui::develop::follow_touch_swipe(ui.ctx(), self, swipe, frame);
-                Develop::show_selection_bar(ui.ctx(), self, frame, panel);
+                Develop::show_selection_bar(ui, self, frame, panel);
             }
             AppTab::Settings => Settings::show(ui, self),
         });
@@ -787,7 +790,7 @@ impl eframe::App for CalibRawApp {
             ui.ctx().request_repaint();
         }
         if docked_develop {
-            Develop::show_filmstrip_toggle(ui.ctx(), self, central.response.rect);
+            Develop::show_filmstrip_controls(ui.ctx(), self, central.response.rect);
         }
         self.sync_ai_runtime();
         self.sync_discord_presence();

@@ -417,7 +417,7 @@ fn show_bottom_bar(
                             add_photos_menu(&response, app, frame);
                         }
                         if search {
-                            show_sort_filter_button(ui, app);
+                            show_sort_filter(ui, app, SortFilterPlace::NarrowLibrary);
                             let width = ui.available_width().max(1.0);
                             show_filename_search(ui, app, width);
                         }
@@ -431,25 +431,32 @@ fn show_bottom_bar(
     );
 }
 
-/// The Sort & filter button of a narrow library, whose menu also holds the
-/// View options.
-fn show_sort_filter_button(ui: &mut Ui, app: &mut CalibRawApp) {
-    let mut sort = app.library.sort_order();
-    let mut view = app.library.view();
-    let mut filter = app.library.photo_filter.clone();
-    let mut stack = app.library.stacks_raw_companions();
-    sort_filter_popup(
-        ui,
-        &mut sort,
-        &mut filter,
-        &|equipment| app.library.equipment_names(equipment),
-        &mut stack,
-        SortFilterButton::Icon(&mut view),
-    );
-    app.set_library_sort_order(sort);
-    app.set_library_view(view);
-    app.library.photo_filter = filter;
-    app.set_library_stack_raw_companions(stack);
+/// Sort & filter, which applies to the grid and the filmstrip alike.
+fn show_sort_filter(ui: &mut Ui, app: &mut CalibRawApp, place: SortFilterPlace) {
+    let mut choices = SortFilterChoices {
+        sort: app.library.sort_order(),
+        filter: app.library.photo_filter.clone(),
+        stack_raw_companions: app.library.stacks_raw_companions(),
+        view: app.library.view(),
+        lists_equipment: false,
+        clear: false,
+    };
+    sort_filter_popup(ui, &app.library, &mut choices, place);
+    app.set_library_sort_order(choices.sort);
+    app.set_library_view(choices.view);
+    app.library.photo_filter = choices.filter;
+    app.set_library_stack_raw_companions(choices.stack_raw_companions);
+    app.library
+        .set_lists_equipment(choices.lists_equipment, ui.ctx());
+    if choices.clear {
+        match place {
+            // The search keeps its field beside the button.
+            SortFilterPlace::Header | SortFilterPlace::NarrowLibrary => {
+                app.library.photo_filter = LibraryPhotoFilter::default();
+            }
+            SortFilterPlace::Filmstrip(_) => app.library.clear_search_and_filters(),
+        }
+    }
 }
 
 /// What Add photos, `response`, does: import (copy) photos, or link a
@@ -507,6 +514,12 @@ impl Library {
         let title = library_header_title(app);
         // Strong body text, like Develop's photo name in the same bar.
         show_header_title(ui, app, egui::RichText::new(&title).strong(), &title);
+    }
+
+    /// The library's Sort & filter as a button of `size` for Develop's
+    /// filmstrip.
+    pub(crate) fn show_filmstrip_sort_filter(ui: &mut Ui, app: &mut CalibRawApp, size: egui::Vec2) {
+        show_sort_filter(ui, app, SortFilterPlace::Filmstrip(size));
     }
 
     /// The library's controls at the end of the desktop shell's top bar, a
@@ -671,23 +684,10 @@ fn show_header_controls(
     }
 
     if has_location && !narrow {
-        let mut sort = app.library.sort_order();
+        show_sort_filter(ui, app, SortFilterPlace::Header);
         let mut view = app.library.view();
-        let mut filter = app.library.photo_filter.clone();
-        let mut stack = app.library.stacks_raw_companions();
-        sort_filter_popup(
-            ui,
-            &mut sort,
-            &mut filter,
-            &|equipment| app.library.equipment_names(equipment),
-            &mut stack,
-            SortFilterButton::Labelled,
-        );
         view_popup(ui, &mut view);
-        app.set_library_sort_order(sort);
         app.set_library_view(view);
-        app.library.photo_filter = filter;
-        app.set_library_stack_raw_companions(stack);
         let width = ((ui.available_width() - title_room) * 0.52).clamp(128.0, 230.0);
         show_filename_search(ui, app, width);
     }
@@ -710,7 +710,7 @@ fn show_grid_header(ui: &mut Ui, app: &mut CalibRawApp, narrow: bool, bottom_bar
     if search_row {
         moduwu_design::toolbar_row(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                show_sort_filter_button(ui, app);
+                show_sort_filter(ui, app, SortFilterPlace::NarrowLibrary);
                 let width = ui.available_width().max(1.0);
                 show_filename_search(ui, app, width);
             });
