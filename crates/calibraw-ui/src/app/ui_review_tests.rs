@@ -255,6 +255,8 @@ enum Setup {
     /// The filmstrip of the populated library with a filename search, which
     /// leaves some photos or none.
     FilmstripSearch(&'static str),
+    /// The open photo selected in the filmstrip, and another one by a tap.
+    FilmstripSelecting,
     /// The populated library's Sort & filter menu tapped open on Color label.
     LibraryFilter,
     /// A labelled library photo's menu, opened by a secondary click, or on a
@@ -448,7 +450,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 145] = [
+const CASES: [Case; 146] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -826,6 +828,15 @@ const CASES: [Case; 145] = [
         setup: Setup::FilmstripSearch("IMG_"),
         ..case(
             "filmstrip-no-match",
+            AppTab::Develop,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::FilmstripSelecting,
+        ..case(
+            "filmstrip-selecting",
             AppTab::Develop,
             SidebarTab::Adjustments,
         )
@@ -1270,7 +1281,7 @@ impl Case {
         };
         guide
             && match self.setup {
-                Setup::PopulatedLibrary | Setup::FilmstripSearch(_) => {
+                Setup::PopulatedLibrary | Setup::FilmstripSearch(_) | Setup::FilmstripSelecting => {
                     self.tab == AppTab::Library
                         || crate::ui::layout::DevelopArrangement::of(
                             caps,
@@ -2048,6 +2059,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     }
                     Setup::PopulatedLibrary
                     | Setup::FilmstripSearch(_)
+                    | Setup::FilmstripSelecting
                     | Setup::LibraryFilter
                     | Setup::LibraryPhotoMenu
                     | Setup::LibrarySelecting
@@ -2144,6 +2156,13 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             };
                             app.library.show_saved_review(&asset.id, review);
                             app.library.show_saved_edit_state(&asset.id, edited);
+                        }
+                        if case.setup == Setup::FilmstripSelecting {
+                            LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO]
+                                .0
+                                .clone_into(app.library.search_query_mut());
+                            app.library.select_search_matches();
+                            app.library.clear_search();
                         }
                         if let Setup::FilmstripSearch(names) = case.setup {
                             names.clone_into(app.library.search_query_mut());
@@ -2501,6 +2520,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     // The dialog opens in frame 4 and the list is pasted in
                     // frame 6.
                     Setup::LibrarySelectByList => SETTLE_FRAMES + 6,
+                    Setup::FilmstripSelecting => SETTLE_FRAMES + 3,
                     Setup::PanelMenu | Setup::MaskMenu | Setup::ExportProgress => SETTLE_FRAMES + 3,
                     Setup::LibraryPhotoMenu => SETTLE_FRAMES + 5,
                     // On a phone the dialog opens in frame 13.
@@ -2646,6 +2666,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             | Setup::CropTurn
                             | Setup::PresetGroupOpened
                             | Setup::LibrarySelectByList
+                            | Setup::FilmstripSelecting
                             | Setup::AiUpdate(AiUpdateView::Hovered | AiUpdateView::Asked)
                     )
                     || case.guide != Guide::None;
@@ -3006,6 +3027,12 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         (Setup::LibrarySelectByList, 6) => vec![egui::Event::Paste(
                             "DSC08055, DSC08058.ARW\n8061 DSC09999".to_owned(),
                         )],
+                        (Setup::FilmstripSelecting, 3) => {
+                            let (photo, ..) = LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO - 1];
+                            tap(labelled_widget(accessible.as_ref(), photo, screen, false)
+                                .unwrap_or_else(|| panic!("{name}: {photo} in the filmstrip")))
+                        }
+                        (Setup::FilmstripSelecting, 4) => vec![egui::Event::PointerGone],
                         (
                             Setup::PanelMenu
                             | Setup::MaskMenu
@@ -3366,9 +3393,19 @@ fn capture_review(root: &Path, output_dir: &Path) {
                 }
                 app.library.dismiss_selection_dialog();
                 app.library.clear_search();
+                if case.setup == Setup::FilmstripSelecting {
+                    assert_eq!(
+                        app.library.selected_count(),
+                        2,
+                        "{name}: a tap on a thumbnail adds its photo"
+                    );
+                }
                 if matches!(
                     case.setup,
-                    Setup::LibrarySelected | Setup::LibraryMergeMenu | Setup::LibraryMerge
+                    Setup::LibrarySelected
+                        | Setup::LibraryMergeMenu
+                        | Setup::LibraryMerge
+                        | Setup::FilmstripSelecting
                 ) {
                     app.library.clear_selection();
                 }

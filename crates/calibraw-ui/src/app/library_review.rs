@@ -97,8 +97,8 @@ impl CalibRawApp {
     /// Lets queued ratings reach their sidecars before the app closes; no
     /// dialog can show any more, so failures are logged.
     pub(in crate::app) fn finish_library_review_saves_on_exit(&mut self) {
-        let finished = self.library.finish_review_saves(review_save_deadline());
-        for failure in finished.failures {
+        let deadline = review_save_deadline();
+        for failure in self.library.finish_review_saves(None, deadline).failures {
             log::error!("{}: {failure}", ErrorKind::PhotoReview.title());
         }
     }
@@ -108,7 +108,19 @@ impl CalibRawApp {
     /// a paste or an opened document racing it would lose one of the two.
     pub(crate) fn settle_library_review_saves(&mut self) {
         if self.library.review_saves_pending() {
-            let finished = self.library.finish_review_saves(review_save_deadline());
+            let finished = self
+                .library
+                .finish_review_saves(None, review_save_deadline());
+            self.take_finished_review_saves(finished);
+        }
+    }
+
+    /// [`Self::settle_library_review_saves`] for the ratings of one photo.
+    pub(in crate::app) fn settle_review_save_of(&mut self, photo: &LibraryAssetId) {
+        if self.library.review_save_pending(photo) {
+            let finished = self
+                .library
+                .finish_review_saves(Some(photo), review_save_deadline());
             self.take_finished_review_saves(finished);
         }
     }

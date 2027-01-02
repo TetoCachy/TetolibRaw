@@ -1053,11 +1053,6 @@ fn selected_library_folder_name(app: &CalibRawApp) -> Option<String> {
     })
 }
 
-/// How close to the grid's top or bottom edge a selecting drag scrolls it,
-/// and how fast at the very edge, in points per second.
-const DRAG_SCROLL_EDGE: f32 = 56.0;
-const DRAG_SCROLL_SPEED: f32 = 900.0;
-
 /// The justified thumbnail grid of the `visible` entries: opening, selecting,
 /// keyboard moves, context menus and long-press drags.
 fn show_thumbnail_grid(
@@ -1107,20 +1102,13 @@ fn show_thumbnail_grid(
         tr("Photos"),
     );
     let view = app.library.view();
-    let selecting = app.library.is_selecting();
+    let mut tiles = TileSelection::in_grid(ui.ctx(), app);
+    let selecting = tiles.selecting();
     let active = app
         .library
         .active_asset_id()
         .filter(|_| app.library.shows_active_photo(caps))
         .cloned();
-    let drag_selecting = app.library.drag_selecting();
-    let touch_hold = moduwu_design::touch_hold(ui.ctx());
-    // Touch shows no hover; its press must not grow a check under the finger.
-    let pointer_hovers = caps.is_desktop() && !ui.input(|input| input.any_touches());
-    let mut scroll_source = egui::scroll_area::ScrollSource::default();
-    if drag_selecting {
-        scroll_source.drag = egui::scroll_area::DragScroll::Never;
-    }
     let mut protected_thumbnail_indices = HashSet::new();
     // A grid that reappears is put back on the photo it showed, laid out at
     // the width it had then; inside the area the width is known again.
@@ -1154,7 +1142,7 @@ fn show_thumbnail_grid(
             1.0,
             view.thumbnail_size.wheel_scroll_multiplier(),
         ))
-        .scroll_source(scroll_source)
+        .scroll_source(tiles.scroll_source())
         .auto_shrink([false, false])
         .show_viewport_faded(ui, |ui, viewport| {
             // The viewport's width already excludes the solid scrollbar gutter.
@@ -1220,8 +1208,6 @@ fn show_thumbnail_grid(
                 ui.scroll_to_rect(rect.translate(content_rect.min.to_vec2()), None);
             }
             let preload_viewport = viewport.expand(600.0);
-            let pointer = ui.input(|input| input.pointer.interact_pos());
-            let mut drag_target = None;
             // The tiles in view, which a tutorial points at.
             let mut shown_tiles = egui::Rect::NOTHING;
             let (mut first_in_view, mut active_in_view) = (None, false);
@@ -1250,7 +1236,7 @@ fn show_thumbnail_grid(
                 }
                 let selected = app.library.is_selected(&asset_id);
                 let ThumbnailTile {
-                    response,
+                    mut response,
                     mut badges,
                 } = thumbnail_tile(
                     ui,
@@ -1264,7 +1250,7 @@ fn show_thumbnail_grid(
                 // touch too. Selecting, the review badge stays, so a tap
                 // anywhere on the tile selects.
                 let always_details = app.preferences.always_show_thumbnail_details;
-                if (pointer_hovers || always_details) && !selecting {
+                if (tiles.pointer_hovers() || always_details) && !selecting {
                     if let Some(action) = thumbnail_hover_overlay(
                         ui,
                         item_rect,
@@ -1283,38 +1269,19 @@ fn show_thumbnail_grid(
                 paint_thumbnail_selection(
                     ui,
                     item_rect,
+                    thumbnail_radius(ui.ctx()),
                     selected,
                     active.as_ref() == Some(&asset_id),
                 );
-                let check_clicked = (selecting
-                    || (pointer_hovers && ui.rect_contains_pointer(item_rect)))
-                    && thumbnail_check_circle(ui, entry, item_rect, selected).clicked();
-
-                if drag_selecting && pointer.is_some_and(|pointer| item_rect.contains(pointer)) {
-                    drag_target = Some(asset_id.clone());
-                }
-                // Only where the tile shows: the sidebar, a dialog or the
-                // tutorial can cover part of the grid.
-                let long_pressed = touch_hold.long_press_at.is_some_and(|origin| {
-                    item_rect.intersect(ui.clip_rect()).contains(origin)
-                        && ui.ctx().layer_id_at(origin) == Some(ui.layer_id())
-                });
-                // Lifting a finger after a long press is no tap: the long
-                // press already selected.
-                let tapped = !touch_hold.suppress_tap;
-                if long_pressed {
-                    app.library.begin_drag_selection(&asset_id);
-                } else if tapped && check_clicked {
-                    app.library.toggle_selected(&asset_id);
-                } else if tapped && response.clicked() {
-                    let modifiers = ui.input(|input| input.modifiers);
-                    if modifiers.shift {
-                        app.library.select_range_to(&asset_id, &visible);
-                    } else if modifiers.command || modifiers.ctrl || selecting {
-                        app.library.toggle_selected(&asset_id);
-                    } else {
-                        *open_asset = Some(app.library.entries[index].asset.clone());
-                    }
+                if tiles.interact(
+                    ui,
+                    &mut app.library,
+                    index,
+                    item_rect,
+                    &mut response,
+                    &visible,
+                ) {
+                    *open_asset = Some(app.library.entries[index].asset.clone());
                 }
                 // Opened by this tap or by the keyboard, before the tiles.
                 if open_asset.as_ref().is_some_and(|open| open.id == asset_id) {
@@ -1325,10 +1292,8 @@ fn show_thumbnail_grid(
                         ui.clip_rect(),
                     );
                 }
-                // egui opens menus on its own, longer hold; a long press
-                // that selected has done its job.
-                if caps.is_desktop() && tapped {
-                    show_thumbnail_context_menu(app, &response, index, library_action);
+                if let Some(action) = tiles.menu(app, &response, index, |_, _| {}) {
+                    *library_action = Some(action);
                 }
             }
             anchors::mark_rect(
@@ -1337,19 +1302,10 @@ fn show_thumbnail_grid(
                 shown_tiles.intersect(ui.clip_rect()),
             );
             app.library.note_grid_view(first_in_view, active_in_view);
-
-            if drag_selecting {
-                if let Some(target) = drag_target {
-                    app.library.drag_selection_to(&target, &visible);
-                }
-                scroll_near_edges(ui, pointer);
-            }
+            tiles.finish(ui, &mut app.library, &visible);
         });
     if grid_used || grid_key_used {
         app.library.grid_anchor.end_restore();
-    }
-    if drag_selecting && !ui.input(|input| input.pointer.any_down()) {
-        app.library.end_drag_selection();
     }
     app.library.evict_old_textures(&protected_thumbnail_indices);
     app.library.evict_focus_crops(&protected_thumbnail_indices);
@@ -1387,55 +1343,6 @@ fn grid_layout(
             gap,
         )
     }
-}
-
-/// Right-click on a thumbnail. While selecting, the menu applies to the
-/// selection, which a right-clicked photo joins; otherwise to that photo.
-fn show_thumbnail_context_menu(
-    app: &mut CalibRawApp,
-    response: &egui::Response,
-    index: usize,
-    library_action: &mut Option<LibraryAction>,
-) {
-    if response.secondary_clicked() && app.library.is_selecting() {
-        let id = app.library.entries[index].asset.id.clone();
-        if !app.library.is_selected(&id) {
-            app.library.add_to_selection(&id);
-        }
-    }
-    moduwu_design::context_menu(response, |ui| {
-        let anchor = &app.library.entries[index].asset;
-        let assets = if app.library.is_selecting() {
-            app.library.selected_assets()
-        } else {
-            vec![anchor.clone()]
-        };
-        if let Some(action) = photo_actions_menu(ui, app, &assets, Some(anchor)) {
-            *library_action = Some(action);
-        }
-    });
-}
-
-/// Scrolls the grid while a selecting drag holds the finger near its top
-/// or bottom edge, faster the closer it is.
-fn scroll_near_edges(ui: &mut Ui, pointer: Option<egui::Pos2>) {
-    let Some(pointer) = pointer else {
-        return;
-    };
-    let visible = ui.clip_rect();
-    let toward_top = (visible.top() + DRAG_SCROLL_EDGE - pointer.y) / DRAG_SCROLL_EDGE;
-    let toward_bottom = (pointer.y - (visible.bottom() - DRAG_SCROLL_EDGE)) / DRAG_SCROLL_EDGE;
-    // Positive moves the content down, showing what is above.
-    let direction = if toward_top > 0.0 {
-        toward_top.min(1.0)
-    } else if toward_bottom > 0.0 {
-        -toward_bottom.min(1.0)
-    } else {
-        return;
-    };
-    let step = direction * DRAG_SCROLL_SPEED * ui.input(|input| input.stable_dt);
-    ui.scroll_with_delta(egui::vec2(0.0, step));
-    ui.ctx().request_repaint();
 }
 
 fn show_library_loading_state(ui: &mut Ui, message: &str) {

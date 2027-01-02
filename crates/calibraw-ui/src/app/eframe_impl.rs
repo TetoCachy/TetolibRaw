@@ -181,7 +181,8 @@ impl CalibRawApp {
                 && !self.library.transient_dialog_open()
             {
                 self.library.close_quick_preview();
-            } else if self.ui.active_tab == AppTab::Library
+            } else if (self.ui.active_tab == AppTab::Library
+                || Develop::filmstrip_shown(ui.ctx(), self))
                 && self.library.is_selecting()
                 && !self.library.transient_dialog_open()
             {
@@ -521,6 +522,7 @@ impl eframe::App for CalibRawApp {
         let surfaces = crate::ui::layout::DockedSurfaces::of(ui.ctx());
         let docked_develop =
             self.ui.active_tab == AppTab::Develop && !overlay_develop && !full_screen_develop;
+        let filmstrip_shown = Develop::filmstrip_shown(ui.ctx(), self);
         photo_contents::begin_frame(
             ui.ctx(),
             self.ui.active_tab == AppTab::Develop,
@@ -659,7 +661,7 @@ impl eframe::App for CalibRawApp {
             }
         }
 
-        if docked_develop && self.develop_ui.filmstrip_open {
+        if filmstrip_shown {
             let backdrop = self.preview_backdrop_color();
             egui::Panel::bottom("filmstrip")
                 .resizable(false)
@@ -715,10 +717,8 @@ impl eframe::App for CalibRawApp {
 
         self.flush_mask_geometry_interaction();
         let central_panel = if docked_develop {
-            egui::CentralPanel::default().frame(surfaces.canvas_frame(
-                self.preview_backdrop_color(),
-                self.develop_ui.filmstrip_open,
-            ))
+            egui::CentralPanel::default()
+                .frame(surfaces.canvas_frame(self.preview_backdrop_color(), filmstrip_shown))
         } else if self.ui.active_tab == AppTab::Develop {
             egui::CentralPanel::default().frame(
                 egui::Frame::new()
@@ -766,7 +766,7 @@ impl eframe::App for CalibRawApp {
                 Sidebar::show_ai_update_on_photo(ui.ctx(), self, frame, area);
                 Sidebar::show_remove_draft_on_photo(ui.ctx(), self, frame, area);
                 let swipe = self.show_preview(ui, frame, None, None);
-                surfaces.round_canvas_corners(ui, canvas, self.develop_ui.filmstrip_open);
+                surfaces.round_canvas_corners(ui, canvas, filmstrip_shown);
                 // Once the photo's frame is drawn: opening the next one closes it.
                 crate::ui::develop::follow_touch_swipe(ui.ctx(), self, swipe, frame);
             }

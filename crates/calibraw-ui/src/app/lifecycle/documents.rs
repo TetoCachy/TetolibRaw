@@ -124,7 +124,10 @@ impl CalibRawApp {
             return false;
         }
         self.abandon_document_load();
-        self.close_document(&requested.display_name);
+        self.close_document(
+            &requested.display_name,
+            &SidecarTarget::Android(requested.clone()),
+        );
         self.prepare_develop_loading_thumbnail(&SidecarTarget::Android(requested.clone()));
         self.ui.notice = None;
         self.refresh_status();
@@ -333,7 +336,7 @@ impl CalibRawApp {
         let editing_time_override_ms = (profile_reload.is_some()
             && self.persistence.sidecar_target.as_ref() == Some(&source.sidecar_target))
         .then(|| self.raw_editing_time_ms());
-        let initial_exposure = self.close_document(&source.label);
+        let initial_exposure = self.close_document(&source.label, &source.sidecar_target);
         let document_generation = self.persistence.document_generation;
         let programs = PreviewProgramSources {
             retained_template: self.preview.program_template.clone(),
@@ -454,17 +457,17 @@ impl CalibRawApp {
         }
     }
 
-    /// Saves and closes the open photo to make way for the one called `label`,
+    /// Saves and closes the open photo to make way for `next`, called `label`,
     /// and returns the adjustments the new one starts with. The media library
     /// closes it as the platform is asked for the file, and the load that
     /// follows finds none open.
-    fn close_document(&mut self, label: &str) -> ExposureParams {
-        // A media-library rating rewrites the whole sidecar, which the next
-        // document reads and the closing one saves. A folder photo's saves
-        // take turns and each keeps what the others wrote, and a rating the
-        // load misses is taken over once it has loaded.
-        if self.caps().has_media_library() {
-            self.settle_library_review_saves();
+    fn close_document(&mut self, label: &str, next: &SidecarTarget) -> ExposureParams {
+        // A rating of a media-library photo rewrites the whole sidecar that
+        // `next` opens from. A folder photo's saves take turns and each keeps
+        // what the others wrote, and a rating the load misses is taken over
+        // once it has loaded.
+        if matches!(next, SidecarTarget::Android(_)) {
+            self.settle_review_save_of(&LibraryAssetId::from(next));
         }
         self.cancel_neighbour_prefetch();
         self.cancel_document_bound_foreground_operation();

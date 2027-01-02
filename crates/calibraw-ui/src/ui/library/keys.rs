@@ -199,7 +199,7 @@ pub(super) fn review_from_keyboard(
     if !library_actions_enabled(app) {
         return;
     }
-    let place = active.and_then(|active| app.library.place_of(&active));
+    let place = active.and_then(|active| app.library.place_of(&active, &targets));
     if !app.review_photos_from_keyboard(targets, change) {
         return;
     }

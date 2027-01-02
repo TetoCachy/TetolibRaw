@@ -71,7 +71,7 @@ impl CalibRawApp {
             .neighbour_prefetch
             .origin
             .replace(current.clone());
-        let Some(place) = self.library.place_of(&current) else {
+        let Some(place) = self.library.place_of(&current, &[]) else {
             return;
         };
         // A photo the filters hid by its new review, which can also have sorted
@@ -81,15 +81,10 @@ impl CalibRawApp {
             .and_then(|origin| self.library.filmstrip_index(&origin))
             .zip(self.library.filmstrip_index(&current))
             .is_some_and(|(origin, current)| current < origin);
-        let neighbours = if browsing_backwards {
-            [place.previous, place.next]
-        } else {
-            [place.next, place.previous]
-        };
-        let neighbours = neighbours
+        let neighbours = [!browsing_backwards, browsing_backwards]
             .into_iter()
-            .filter_map(|neighbour| match neighbour?.locator {
-                SidecarTarget::Desktop(photo) => Some(photo),
+            .filter_map(|forward| match &place.neighbour(forward)?.locator {
+                SidecarTarget::Desktop(photo) => Some(photo.clone()),
                 SidecarTarget::Android(_) => None,
             })
             .take(self.develop.decoded_raws.limit().saturating_sub(1))

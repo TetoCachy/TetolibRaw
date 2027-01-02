@@ -1,15 +1,16 @@
 use crate::app::{
-    AppAction, CalibRawApp, CompareLayout, CompareOrientation, GamepadCommand, KeyFocus,
+    AppAction, AppTab, CalibRawApp, CompareLayout, CompareOrientation, GamepadCommand, KeyFocus,
     ShortcutAction, SidePanelTab, SidebarTab,
 };
 use crate::i18n::tr;
 use crate::photo_label::photo_name;
-use crate::ui::library::photo_actions_menu;
+use crate::ui::layout::DevelopArrangement;
 use crate::ui::library::{
-    apply_library_action, paint_copy_badge, paint_edit_badge, paint_glyph_badge, paint_label_strip,
-    paint_review_badge, shown_document_id, shown_photo_asset, take_review_key, BadgeSlots, Corner,
-    EditBadge, FilmstripItem, LibraryAsset, LibraryAssetId, LibraryState, BADGE_EDGE,
-    MIN_BADGE_TILE_WIDTH,
+    apply_library_action, library_actions_enabled, paint_copy_badge, paint_edit_badge,
+    paint_glyph_badge, paint_label_strip, paint_review_badge, paint_thumbnail_selection,
+    shown_document_id, shown_photo_asset, take_review_key, thumbnail_info, BadgeSlots, Corner,
+    EditBadge, FilmstripItem, LibraryAsset, LibraryAssetId, LibraryState, TileSelection,
+    BADGE_EDGE, MIN_BADGE_TILE_WIDTH,
 };
 use crate::ui::swipe::Swipe;
 use crate::ui::{photo_contents, photo_flight};
@@ -63,6 +64,9 @@ pub(crate) struct FilmstripScroll {
     offset: f32,
     /// How wide the strip showed, in points.
     width: f32,
+    /// The photo a key moved the selection to, scrolled into view on the next
+    /// frame.
+    reveal: Option<LibraryAssetId>,
 }
 
 impl FilmstripScroll {
@@ -135,29 +139,30 @@ pub(crate) fn open_adjacent_photo(
     forward: bool,
     frame: &eframe::Frame,
 ) {
-    let Some(place) = shown_document_id(app).and_then(|shown| app.library.place_of(&shown)) else {
-        return;
-    };
-    let neighbour = if forward { place.next } else { place.previous };
+    let neighbour = shown_document_id(app).and_then(|shown| {
+        let place = app.library.place_of(&shown, &[])?;
+        place.neighbour(forward).cloned()
+    });
     if let Some(asset) = neighbour {
         open_library_asset(ctx, app, asset, frame);
     }
 }
 
-/// Runs `review`, which changes the review of photos and returns whether it
+/// Runs `review`, which changes the review of `assets` and returns whether it
 /// did, then goes on from the photo shown, open or opening, as the library
-/// grid does from its active photo: to the next photo with `advance`, and to a
-/// neighbour when the filters hide it now. With none left it stays open.
-/// Returns whether another photo opens.
+/// grid does from its active photo: to the next photo with `advance`, and to
+/// the nearest one still shown when the filters hide it now. With none left it
+/// stays open. Returns whether another photo opens.
 pub(crate) fn review_then_move_on(
     ctx: &egui::Context,
     app: &mut CalibRawApp,
+    assets: Vec<LibraryAsset>,
     advance: bool,
     frame: &eframe::Frame,
-    review: impl FnOnce(&mut CalibRawApp) -> bool,
+    review: impl FnOnce(&mut CalibRawApp, Vec<LibraryAsset>) -> bool,
 ) -> bool {
-    let place = shown_document_id(app).and_then(|shown| app.library.place_of(&shown));
-    if !review(app) {
+    let place = shown_document_id(app).and_then(|shown| app.library.place_of(&shown, &assets));
+    if !review(app, assets) {
         return false;
     }
     let next = place.and_then(|place| app.library.photo_after_review(place, advance));
@@ -218,7 +223,10 @@ impl Develop {
     /// The previous and next photo keys (← and → by default) open those
     /// photos; rating, flag and label keys change the open photo, or the one
     /// opening, and open the next one with Shift or when the filters hide it
-    /// now ([`review_then_move_on`]). The clipping key (J) shows or hides both clipping
+    /// now ([`review_then_move_on`]). With photos selected in the filmstrip they
+    /// change those and Shift does not move on; Shift with ← and →, Select All
+    /// and Escape change the selection
+    /// ([`Self::handle_selection_keys`]). The clipping key (J) shows or hides both clipping
     /// indicators, the focus key (K) the focus, the backdrop key (B) switches to the next preview
     /// background, the Compare key (`\`) switches Compare on or off, and
     /// the layout keys (Y, Shift+Y, Alt+Y) show Side by side, Split view and
@@ -254,17 +262,34 @@ impl Develop {
             app.set_full_screen(false);
             return;
         }
+        if Self::handle_selection_keys(context, app, focus) {
+            return;
+        }
 
         // Every press counts, also several in one slow frame: each can open
         // the photo that the next one changes.
         let mut reviewed = false;
         while let Some(key) = take_review_key(context, &app.preferences.shortcuts, focus) {
             reviewed = true;
-            if let Some(asset) = shown_photo_asset(app) {
-                review_then_move_on(context, app, key.advance, frame, |app| {
-                    app.review_photos_from_keyboard(vec![asset], key.change)
-                });
+            // Not photos that another key in this frame hid.
+            let shown = app.library.visible_entry_indices();
+            app.library.retain_visible_selection(&shown);
+            let selecting = Self::selects_photos(context, app);
+            // As in the grid, no selection changes while an action on files
+            // runs, which may move them away. The open photo is its own.
+            if selecting && !library_actions_enabled(app) {
+                continue;
             }
+            let assets = if selecting {
+                app.library.selected_assets()
+            } else {
+                shown_photo_asset(app).into_iter().collect()
+            };
+            // As in the grid, Shift moves on from one photo only.
+            let advance = key.advance && !selecting;
+            review_then_move_on(context, app, assets, advance, frame, |app, assets| {
+                app.review_photos_from_keyboard(assets, key.change)
+            });
         }
         if reviewed {
             return;
@@ -360,6 +385,66 @@ impl Develop {
             Some(ShortcutAction::NextPhoto) => open_adjacent_photo(context, app, true, frame),
             _ => {}
         }
+    }
+
+    /// Whether the filmstrip shows: in docked Develop while it is open.
+    pub(crate) fn filmstrip_shown(ctx: &egui::Context, app: &CalibRawApp) -> bool {
+        app.ui.active_tab == AppTab::Develop
+            && app.develop_ui.filmstrip_open
+            && !app.full_screen()
+            && DevelopArrangement::current(app.caps(), ctx) == DevelopArrangement::Docked
+    }
+
+    /// Whether keys act on the photos selected in the filmstrip. A selection
+    /// made in the library counts only while the filmstrip shows it.
+    pub(crate) fn selects_photos(ctx: &egui::Context, app: &CalibRawApp) -> bool {
+        app.library.selected_count() > 0 && Self::filmstrip_shown(ctx, app)
+    }
+
+    /// While the filmstrip shows, Shift with ← and → extends the selection,
+    /// Select All selects every photo, though not in Retouch, where it is for
+    /// the strokes, and Escape ends the selection, unless a tool on the photo
+    /// ends with it. Returns whether a key was taken.
+    fn handle_selection_keys(
+        context: &egui::Context,
+        app: &mut CalibRawApp,
+        focus: KeyFocus,
+    ) -> bool {
+        if !Self::filmstrip_shown(context, app) {
+            return false;
+        }
+        let shortcuts = &app.preferences.shortcuts;
+        if app.ui.sidebar_tab != SidebarTab::Inpainting
+            && context.input_mut(|input| shortcuts.consume(input, ShortcutAction::SelectAll, focus))
+        {
+            app.library.select_all();
+            return true;
+        }
+        if focus == KeyFocus::Photo && !crate::ui::preview::arrows_pan_photo(context) {
+            let extend = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)]
+                .into_iter()
+                .find(|(key, _)| {
+                    context.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, *key))
+                });
+            if let Some((_, forward)) = extend {
+                let open = shown_document_id(app);
+                let end = app.library.extend_selection(open.as_ref(), forward);
+                app.develop_ui.filmstrip_scroll.reveal = end;
+                return true;
+            }
+        }
+        let tool_ends = app.develop_ui.point_color.picker_active
+            || app.develop_ui.mask_point_color.picker_active
+            || app.ui.sidebar_tab == SidebarTab::Inpainting && !app.inpaint.draft.is_empty();
+        let ends = app.library.is_selecting()
+            && focus == KeyFocus::Photo
+            && !tool_ends
+            && context
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if ends {
+            app.library.clear_selection();
+        }
+        ends
     }
 
     /// Select All selects the Retouch tool's strokes and Delete deletes the
@@ -521,7 +606,14 @@ fn show_filmstrip_without_photos(ui: &mut Ui, app: &mut CalibRawApp, reading: bo
 
 fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::Frame) {
     let reading = app.library.read_for_filters();
+    let active_id = shown_document_id(app);
     let filmstrip = app.library.visible_entry_indices();
+    app.library.retain_visible_selection(&filmstrip);
+    // With nothing selected, a click opens a photo and the keys act on the open
+    // one.
+    if app.library.is_selecting() && app.library.selected_count() == 0 {
+        app.library.clear_selection();
+    }
     let count = filmstrip.len();
     if count == 0 {
         show_filmstrip_without_photos(ui, app, reading);
@@ -529,7 +621,7 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
     }
 
     let card_height = filmstrip_card_height(ui.ctx());
-    let active_id = shown_document_id(app);
+    let mut tiles = TileSelection::in_filmstrip(ui.ctx(), app, active_id.clone());
     let reference = app
         .compare
         .reference()
@@ -588,7 +680,7 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
             scroll_area = scroll_area.horizontal_scroll_offset(offset);
         }
         let output = scroll_area
-            .scroll_source(egui::scroll_area::ScrollSource::default())
+            .scroll_source(tiles.scroll_source())
             .wheel_scroll_multiplier(egui::vec2(1.35, 1.0))
             .id_salt("develop-filmstrip-scroll")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
@@ -613,6 +705,19 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                     protected_indices.insert(index);
                     app.library.touch_and_request_thumbnail(index, ui.ctx());
                     ui.ctx().request_repaint();
+                }
+
+                let revealed = scroll.reveal.take();
+                if let Some(position) = revealed.and_then(|photo| position_of(&app.library, &photo))
+                {
+                    let (offset, width) = filmstrip_cards[position];
+                    let card = egui::Rect::from_min_size(
+                        egui::pos2(items_left + offset, content_rect.top()),
+                        egui::vec2(width, card_height),
+                    );
+                    // With a part of the next one, where more follow.
+                    let reveal = card.expand2(egui::vec2(FILMSTRIP_OPEN_PHOTO_MARGIN, 0.0));
+                    ui.scroll_to_rect(reveal, None);
                 }
 
                 let items_origin_in_content = items_left - ui.max_rect().left();
@@ -654,21 +759,29 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                         scroll.in_view.push((item.asset.id.clone(), place));
                     }
                     let reference = reference.as_ref() == Some(&item.asset.id);
-                    let always_name = app.preferences.always_show_thumbnail_details;
-                    let response =
-                        filmstrip_thumbnail(ui, &item, rect, active, reference, always_name);
-
-                    if response.clicked() && !response.secondary_clicked() && !active {
+                    let selected = app.library.is_selected(&item.asset.id);
+                    let shown = ShownAs {
+                        open: active,
+                        reference,
+                        selected: tiles.selecting().then_some(selected),
+                        check: tiles.check_rect(ui, rect),
+                        pointed_at: tiles.hovers(ui, rect),
+                        always_name: app.preferences.always_show_thumbnail_details,
+                    };
+                    let mut response = filmstrip_thumbnail(ui, &item, rect, &shown);
+                    let opens = tiles.interact(
+                        ui,
+                        &mut app.library,
+                        index,
+                        rect,
+                        &mut response,
+                        &filmstrip,
+                    );
+                    if opens && !active {
                         open_asset = Some(item.asset.clone());
                     }
 
-                    moduwu_design::context_menu(&response, |ui| {
-                        let assets = [item.asset.clone()];
-                        if let Some(action) =
-                            photo_actions_menu(ui, app, &assets, Some(&item.asset))
-                        {
-                            library_action = Some(action);
-                        }
+                    let action = tiles.menu(app, &response, index, |ui, app| {
                         ui.separator();
                         if let Some(action) = crate::ui::compare::filmstrip_compare_item(
                             ui,
@@ -678,7 +791,11 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                             compare_action = Some((action, item.clone()));
                         }
                     });
+                    if let Some(action) = action {
+                        library_action = Some(action);
+                    }
                 }
+                tiles.finish(ui, &mut app.library, &filmstrip);
             });
         scroll.offset = output.state.offset.x;
         scroll.width = output.inner_rect.width();
@@ -698,19 +815,36 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
     }
 }
 
+/// How a filmstrip thumbnail shows its photo.
+struct ShownAs {
+    /// The photo is the one Develop shows.
+    open: bool,
+    /// Compare compares with the photo.
+    reference: bool,
+    /// `None` while browsing.
+    selected: Option<bool>,
+    /// Where its check circle shows, if it does.
+    check: Option<egui::Rect>,
+    /// A pointer is over the thumbnail, also on its check circle.
+    pointed_at: bool,
+    always_name: bool,
+}
+
 fn filmstrip_thumbnail(
     ui: &mut Ui,
     item: &FilmstripItem,
     rect: egui::Rect,
-    active: bool,
-    reference: bool,
-    always_name: bool,
+    shown: &ShownAs,
 ) -> egui::Response {
     let response = ui.interact(
         rect,
         ui.make_persistent_id(("develop-filmstrip-thumbnail", &item.asset.id)),
         Sense::click(),
     );
+    let name = photo_name(&item.asset.locator);
+    response.widget_info(|| thumbnail_info(&name, shown.selected));
+    let selected = shown.selected == Some(true);
+    let hovered = shown.pointed_at || response.hovered();
     let painter = ui.painter_at(rect);
     let card_radius = FILMSTRIP_THUMBNAIL_RADIUS;
     let photo_rect = rect;
@@ -736,19 +870,21 @@ fn filmstrip_thumbnail(
     }
 
     // The other photos dim slightly, so the open one stands out.
-    if !active && !response.hovered() {
+    if !shown.open && !selected && !hovered {
         painter.rect_filled(photo_rect, card_radius, Color32::from_black_alpha(80));
     }
 
-    let name = photo_name(&item.asset.locator);
-    filmstrip_name_hover_overlay(ui, &response, rect, &name, always_name);
+    filmstrip_name_hover_overlay(ui, &response, rect, &name, hovered || shown.always_name);
     let label = item.asset.metadata.review.label;
     paint_label_strip(&painter, rect, card_radius, label);
     let response = response.on_hover_text(name);
     // In priority order: the Compare reference, the edit mark, the copy's
     // number, then the review badges. The file format shows in the name strip instead.
     let mut badges = BadgeSlots::new(rect);
-    if reference {
+    if let Some(check) = shown.check {
+        badges.reserve(check);
+    }
+    if shown.reference {
         paint_reference_badge(ui, &mut badges);
     }
     paint_edit_badge(
@@ -760,11 +896,12 @@ fn filmstrip_thumbnail(
         },
     );
     paint_copy_badge(ui, &mut badges, item.asset.virtual_copy());
-    if !response.hovered() {
+    if !hovered {
         paint_review_badge(ui, &mut badges, item.asset.metadata.review);
     }
 
-    if active {
+    paint_thumbnail_selection(ui, rect, card_radius, selected, false);
+    if shown.open {
         // A 2 point gap, then a 3 point ring in the selection colour, so the
         // selection shows over photos of any colour.
         ui.painter().rect_stroke(
@@ -786,19 +923,18 @@ fn paint_reference_badge(ui: &Ui, badges: &mut BadgeSlots) {
     }
 }
 
-/// While the pointer is on a thumbnail, or at all times with `always`, its
-/// name runs along a dark strip at the thumbnail's lower edge, ellipsized to
-/// fit; the tooltip has it whole.
+/// While `shown`, the name of a thumbnail's photo runs along a dark strip at
+/// its lower edge, ellipsized to fit; the tooltip has it whole.
 fn filmstrip_name_hover_overlay(
     ui: &Ui,
     response: &egui::Response,
     rect: egui::Rect,
     name: &str,
-    always: bool,
+    shown: bool,
 ) {
     let hover_progress = ui.ctx().animate_bool_with_time_and_easing(
         response.id.with("overlay"),
-        response.hovered() || always,
+        shown,
         crate::ui::guide::motion::seconds(ui.ctx(), FILMSTRIP_HOVER_ANIMATION_SECONDS),
         egui::emath::easing::cubic_out,
     );

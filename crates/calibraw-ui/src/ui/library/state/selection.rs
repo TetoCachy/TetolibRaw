@@ -1,4 +1,5 @@
 //! Which photos library actions apply to, and the photo the keyboard moves.
+//! The grid and Develop's filmstrip share it.
 //!
 //! The library is either browsing, where a click opens a photo and the
 //! keyboard and review keys work on the active photo, or selecting, where
@@ -27,6 +28,9 @@ struct Selecting {
     photos: HashSet<LibraryAssetId>,
     /// Where Shift ranges and long-press drags start.
     anchor: Option<LibraryAssetId>,
+    /// The photo added, removed or reached by a range last, from which the
+    /// filmstrip's Shift+arrows go on.
+    end: Option<LibraryAssetId>,
     /// While a long-press drag runs: the photos chosen before it began.
     drag_base: Option<HashSet<LibraryAssetId>>,
 }
@@ -53,7 +57,7 @@ impl LibraryState {
             .map_or(0, |selecting| selecting.photos.len())
     }
 
-    pub(in crate::ui::library) fn is_selected(&self, asset_id: &LibraryAssetId) -> bool {
+    pub(crate) fn is_selected(&self, asset_id: &LibraryAssetId) -> bool {
         self.selection
             .selecting()
             .is_some_and(|selecting| selecting.photos.contains(asset_id))
@@ -120,9 +124,8 @@ impl LibraryState {
             selecting.photos.insert(asset_id.clone());
         }
         selecting.anchor = Some(asset_id.clone());
-        let emptied = selecting.photos.is_empty();
-        self.selection.active = Some(asset_id.clone());
-        if emptied {
+        selecting.end = Some(asset_id.clone());
+        if selecting.photos.is_empty() {
             self.clear_selection();
         }
     }
@@ -131,14 +134,20 @@ impl LibraryState {
         let selecting = self.selection.selecting_mut();
         selecting.photos.insert(asset_id.clone());
         selecting.anchor = Some(asset_id.clone());
+        selecting.end = Some(asset_id.clone());
+    }
+
+    /// Makes `asset_id` the active photo, for a click in the grid.
+    pub(in crate::ui::library) fn set_active(&mut self, asset_id: &LibraryAssetId) {
         self.selection.active = Some(asset_id.clone());
     }
 
-    /// Adds the photos from the anchor (or, while browsing, the active
-    /// photo) through `asset_id` to the selection.
+    /// Adds the photos from the anchor (or, without one, from `start`)
+    /// through `asset_id` to the selection.
     pub(in crate::ui::library) fn select_range_to(
         &mut self,
         asset_id: &LibraryAssetId,
+        start: Option<&LibraryAssetId>,
         visible: &[usize],
     ) {
         let Some(target) = self.visible_position(visible, asset_id) else {
@@ -148,7 +157,7 @@ impl LibraryState {
             .selection
             .selecting()
             .and_then(|selecting| selecting.anchor.as_ref())
-            .or(self.selection.active.as_ref());
+            .or(start);
         let start = start_id
             .and_then(|id| self.visible_position(visible, id))
             .unwrap_or(target);
@@ -157,10 +166,28 @@ impl LibraryState {
         let selecting = self.selection.selecting_mut();
         selecting.photos.extend(range);
         selecting.anchor.get_or_insert(start_id);
-        self.selection.active = Some(asset_id.clone());
+        selecting.end = Some(asset_id.clone());
     }
 
-    /// Selects every photo the grid shows.
+    /// Extends the selection to the photo before or after the one where it was
+    /// last changed or, while browsing, the `open` one. Returns where it ends
+    /// now.
+    pub(crate) fn extend_selection(
+        &mut self,
+        open: Option<&LibraryAssetId>,
+        forward: bool,
+    ) -> Option<LibraryAssetId> {
+        let end = self
+            .selection
+            .selecting()
+            .and_then(|selecting| selecting.end.as_ref())
+            .or(open)?;
+        let end = self.place_of(end, &[])?.neighbour(forward)?.id.clone();
+        self.select_range_to(&end, open, &self.visible_entry_indices());
+        Some(end)
+    }
+
+    /// Selects every photo the grid and the filmstrip show.
     pub(crate) fn select_all(&mut self) {
         self.select_entries(&self.visible_entry_indices());
     }
@@ -188,7 +215,11 @@ impl LibraryState {
 
     /// Drops selected photos the grid no longer shows. The active photo
     /// stays, so it returns when a filter is cleared.
-    pub(in crate::ui::library) fn retain_visible_selection(&mut self, visible: &[usize]) {
+    pub(crate) fn retain_visible_selection(&mut self, visible: &[usize]) {
+        // Nothing is hidden, and a scan forgets the photos that are gone.
+        if visible.len() == self.entries.len() {
+            return;
+        }
         let entry_indices = &self.entry_indices;
         if let Some(selecting) = &mut self.selection.selecting {
             let shown = |asset_id: &LibraryAssetId| {
@@ -225,6 +256,9 @@ impl LibraryState {
             if !present(&selecting.anchor) {
                 selecting.anchor = None;
             }
+            if !present(&selecting.end) {
+                selecting.end = None;
+            }
         }
     }
 
@@ -258,7 +292,8 @@ impl LibraryState {
         };
         let asset_id = self.entries[*index].asset.id.clone();
         if extend {
-            self.select_range_to(&asset_id, visible);
+            let start = self.selection.active.clone();
+            self.select_range_to(&asset_id, start.as_ref(), visible);
         }
         self.activate_id(asset_id);
     }
@@ -294,7 +329,7 @@ impl LibraryState {
         selecting.drag_base = Some(selecting.photos.clone());
         selecting.photos.insert(asset_id.clone());
         selecting.anchor = Some(asset_id.clone());
-        self.selection.active = Some(asset_id.clone());
+        selecting.end = Some(asset_id.clone());
     }
 
     pub(in crate::ui::library) fn drag_selection_to(
@@ -316,8 +351,9 @@ impl LibraryState {
         };
         let mut photos = base.clone();
         photos.extend(self.visible_ids(visible, start.min(end)..=start.max(end)));
-        self.selection.selecting_mut().photos = photos;
-        self.selection.active = Some(asset_id.clone());
+        let selecting = self.selection.selecting_mut();
+        selecting.photos = photos;
+        selecting.end = Some(asset_id.clone());
     }
 
     pub(in crate::ui::library) fn end_drag_selection(&mut self) {

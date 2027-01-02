@@ -670,6 +670,17 @@ canvases, mask cards, and colour controls in their existing components.
   the photo out of the filmstrip, so nothing switches photos during an edit.
   What is in view stays in place while the filmstrip's photos change
   (`FilmstripScroll`).
+- The grid and the filmstrip share one selection (`LibrarySelection`) and
+  select through `TileSelection`: the check circle, clicks with Ctrl (Command)
+  or Shift, any click while selecting, and on touch screens a long press, which
+  a drag extends. While the filmstrip shows (`Develop::selects_photos`), the
+  rating keys act on the selection, and Shift with ← and →, Select all (in
+  Retouch it selects strokes) and Escape change it, and so does Android's Back.
+  Space stays with the photo, which it pans while held; the filmstrip has no
+  active photo of its own to add, only the open one. A selection with the open
+  photo that the filters hide hands over to the nearest photo still shown. In
+  Develop a selection with no photo left ends. The ratings in the top bar stay
+  with the open photo, and so do the keys while the filmstrip is hidden.
 - While a photo opens, also in place of another, Develop's panels and
   Portrait's sheet have nothing of it, or defaults in place of its edit
   (`ui::photo_contents`). What only an open photo has takes

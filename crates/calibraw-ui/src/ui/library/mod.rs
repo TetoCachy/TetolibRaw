@@ -51,6 +51,7 @@ mod state;
 pub(crate) use state::{HddMode, LibraryPreferences};
 mod storage;
 mod thumbnails;
+mod tile_selection;
 mod view;
 use hover::thumbnail_hover_overlay;
 pub(crate) use review::{
@@ -86,19 +87,20 @@ use sources::*;
 use storage::*;
 use thumbnails::*;
 
-pub(crate) use actions::photo_actions_menu;
 pub(crate) use actions::{
     apply_library_action, show_current_photo_adjustment_actions, show_library_action_overlays,
     LibraryAction,
 };
+pub(crate) use actions::{library_actions_enabled, photo_actions_menu};
 pub(crate) use adjustments::apply_imported_edit;
 pub(crate) use badges::{paint_glyph_badge, BadgeSlots, Corner, BADGE_EDGE, MIN_BADGE_TILE_WIDTH};
-pub(crate) use catalog::thumbnail_cover_uv;
+pub(crate) use catalog::{paint_thumbnail_selection, thumbnail_cover_uv, thumbnail_info};
 pub(crate) use companions::{
     paint_copy_badge, paint_edit_badge, paint_format_badge, rendered_format_label, EditBadge,
 };
 pub(crate) use merge::{MergeKind, MergeOutcome};
 pub(crate) use thumbnails::{load_desktop_cached_thumbnail, load_reference_preview};
+pub(crate) use tile_selection::TileSelection;
 pub(crate) use view::Library;
 
 const THUMBNAIL_EDGE: u32 = 512;

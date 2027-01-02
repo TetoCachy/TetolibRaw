@@ -224,12 +224,19 @@ impl LibraryState {
         finished
     }
 
-    /// Waits until every review save has finished or `deadline` passes, so
-    /// a sidecar write or an app exit that follows keeps the rating.
-    pub(crate) fn finish_review_saves(&mut self, deadline: Instant) -> FinishedReviewSaves {
+    /// Waits until the review saves of `photo`, or all of them, have finished
+    /// or `deadline` passes, so a sidecar write or an app exit that follows
+    /// keeps the rating.
+    pub(crate) fn finish_review_saves(
+        &mut self,
+        photo: Option<&LibraryAssetId>,
+        deadline: Instant,
+    ) -> FinishedReviewSaves {
         let mut finished = FinishedReviewSaves::default();
         let mut resort = false;
-        while !self.reviews.pending.is_empty() {
+        while photo.map_or(!self.reviews.pending.is_empty(), |photo| {
+            self.review_save_pending(photo)
+        }) {
             let Some((_, receiver)) = &self.reviews.worker else {
                 break;
             };
@@ -257,7 +264,7 @@ impl LibraryState {
 
     /// Whether a review save for the photo is still running, so a review
     /// read before it must not replace the one the grid shows.
-    pub(super) fn review_save_pending(&self, asset_id: &LibraryAssetId) -> bool {
+    pub(crate) fn review_save_pending(&self, asset_id: &LibraryAssetId) -> bool {
         self.reviews.pending.contains_key(asset_id)
     }
 

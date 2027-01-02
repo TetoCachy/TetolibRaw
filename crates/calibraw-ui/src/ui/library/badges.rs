@@ -13,12 +13,12 @@ pub(super) const BADGE_GLYPH: f32 = 12.0;
 /// Behind every badge, and the ring of the edited dot.
 pub(super) const BADGE_FILL: Color32 = Color32::from_black_alpha(160);
 /// From the tile's edges to its badges, in all four corners.
-const INSET: f32 = 6.0;
+pub(super) const BADGE_INSET: f32 = 6.0;
 /// Least space between two badges, or between a badge and a reserved control.
 const GAP: f32 = 4.0;
 const RADIUS: f32 = 5.0;
 /// The least thumbnail width that holds one column of badges.
-pub(crate) const MIN_BADGE_TILE_WIDTH: f32 = BADGE_EDGE + 2.0 * INSET;
+pub(crate) const MIN_BADGE_TILE_WIDTH: f32 = BADGE_EDGE + 2.0 * BADGE_INSET;
 /// Float slack of the fit tests, in points: positions are sums of the constants above.
 const SLACK: f32 = 0.01;
 /// Reference, edit mark, copy and format pills, focus, flag, rating, and the select check.
@@ -59,7 +59,7 @@ impl BadgeSlots {
     /// from every other badge and reserved control. Fit tests use the exact
     /// rect: snapping it to pixels first could move it out of the inset.
     pub(crate) fn place(&mut self, corner: Corner, width: f32) -> Option<Rect> {
-        let area = self.tile.shrink(INSET);
+        let area = self.tile.shrink(BADGE_INSET);
         let beside = self.taken[..self.len]
             .iter()
             .filter(|(taken, _)| *taken == Some(corner))
@@ -81,7 +81,7 @@ impl BadgeSlots {
         };
         let slot = Rect::from_min_size(pos2(left, top), vec2(width, BADGE_EDGE));
         let fits = self.len < MAX_RECTS
-            && self.tile.shrink(INSET - SLACK).contains_rect(slot)
+            && self.tile.shrink(BADGE_INSET - SLACK).contains_rect(slot)
             && self.taken[..self.len]
                 .iter()
                 .all(|(_, rect)| apart(slot, *rect));

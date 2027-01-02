@@ -372,6 +372,17 @@ pub(super) struct ThumbnailTile {
     pub(super) badges: BadgeSlots,
 }
 
+/// What a thumbnail is to a screen reader: the button that opens the photo
+/// called `name` or, while selecting, an item that is `selected` or not.
+pub(crate) fn thumbnail_info(name: &str, selected: Option<bool>) -> egui::WidgetInfo {
+    match selected {
+        Some(selected) => {
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name)
+        }
+        None => egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name),
+    }
+}
+
 /// Paints a thumbnail and its badges, with `focus_crops` the photo at 100%
 /// where the camera focused once that has been read. The grid handles the
 /// keyboard, so tiles take clicks but not keyboard focus.
@@ -387,15 +398,7 @@ pub(super) fn thumbnail_tile(
         ui.make_persistent_id(("library-thumbnail-tile", &entry.asset.id)),
         Sense::CLICK,
     );
-    response.widget_info(|| {
-        let name = photo_name(&entry.asset.locator);
-        match selected {
-            Some(selected) => {
-                egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name)
-            }
-            None => egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name),
-        }
-    });
+    response.widget_info(|| thumbnail_info(&photo_name(&entry.asset.locator), selected));
     let tile_rect = rect;
     let image_rect = tile_rect;
     let radius = thumbnail_radius(ui.ctx());
@@ -446,7 +449,7 @@ pub(super) fn thumbnail_tile(
     let mut badges = BadgeSlots::new(tile_rect);
     // Selecting shows the check on every tile, so no badge hides under it.
     if selected.is_some() {
-        badges.reserve(thumbnail_check_rect(tile_rect));
+        badges.reserve(CheckSize::grid(ui.ctx()).circle(tile_rect));
     }
     let stale = entry.edits.is_stale();
     let edit_badge = EditBadge {
@@ -485,12 +488,18 @@ pub(super) fn photo_tile(
     })
 }
 
-/// Outlines a selected thumbnail and tints it, and rings the active one.
-/// Painted over the hover details so both stay visible.
-pub(super) fn paint_thumbnail_selection(ui: &Ui, rect: egui::Rect, selected: bool, active: bool) {
+/// Outlines a selected thumbnail, whose corners have this `radius`, and tints
+/// it, and rings the active one. Painted over the hover details so both stay
+/// visible.
+pub(crate) fn paint_thumbnail_selection(
+    ui: &Ui,
+    rect: egui::Rect,
+    radius: f32,
+    selected: bool,
+    active: bool,
+) {
     let painter = ui.painter_at(rect);
     let accent = ui.visuals().selection.bg_fill;
-    let radius = thumbnail_radius(ui.ctx());
     if selected {
         painter.rect_filled(rect, radius, accent.gamma_multiply(0.28));
         painter.rect_stroke(rect, radius, Stroke::new(3.0, accent), StrokeKind::Inside);
@@ -575,17 +584,58 @@ pub(super) fn capture_fields(metadata: &LibraryAssetMetadata) -> Vec<String> {
 // The select check in a thumbnail's top-left corner, in points.
 /// The check's circle.
 pub(super) const CHECK_EDGE: f32 = 24.0;
-/// From the tile's edges to the check's circle.
-const CHECK_INSET: f32 = 7.0;
 /// The check's hit square.
 pub(super) const CHECK_HIT_EDGE: f32 = 42.0;
+/// The check's glyph, as a part of its circle.
+const CHECK_GLYPH: f32 = 14.0 / 24.0;
 
-/// The select check's circle on the thumbnail at `thumbnail_rect`.
-fn thumbnail_check_rect(thumbnail_rect: egui::Rect) -> egui::Rect {
-    egui::Rect::from_min_size(
-        thumbnail_rect.min + egui::Vec2::splat(CHECK_INSET),
-        egui::Vec2::splat(CHECK_EDGE),
-    )
+/// The size of the select check on a view's thumbnails, in points.
+#[derive(Clone, Copy)]
+pub(super) struct CheckSize {
+    circle: f32,
+    /// From the thumbnail's edges to the circle.
+    inset: f32,
+    /// The square in the thumbnail's corner that takes the check's clicks.
+    hit: f32,
+}
+
+impl CheckSize {
+    /// The library grid's.
+    pub(super) fn grid(ctx: &egui::Context) -> Self {
+        Self {
+            circle: CHECK_EDGE,
+            inset: 7.0,
+            hit: if moduwu_design::Metrics::of(ctx).touch_layout {
+                48.0
+            } else {
+                CHECK_HIT_EDGE
+            },
+        }
+    }
+
+    /// As large as the badges, for the filmstrip's low thumbnails. Little more
+    /// than the circle takes its clicks, so that one beside it opens the photo.
+    pub(super) const FILMSTRIP: Self = Self {
+        circle: BADGE_EDGE,
+        inset: BADGE_INSET,
+        hit: BADGE_INSET + BADGE_EDGE + 4.0,
+    };
+
+    /// The check's circle on the thumbnail at `thumbnail_rect`.
+    pub(super) fn circle(self, thumbnail_rect: egui::Rect) -> egui::Rect {
+        egui::Rect::from_min_size(
+            thumbnail_rect.min + egui::Vec2::splat(self.inset),
+            egui::Vec2::splat(self.circle),
+        )
+    }
+
+    /// What takes the check's clicks on the thumbnail at `thumbnail_rect`.
+    pub(super) fn hit_rect(self, thumbnail_rect: egui::Rect) -> egui::Rect {
+        egui::Rect::from_min_size(
+            thumbnail_rect.min,
+            egui::Vec2::splat(self.hit).min(thumbnail_rect.size()),
+        )
+    }
 }
 
 /// The round check in a thumbnail's corner that adds it to the selection
@@ -595,22 +645,11 @@ pub(super) fn thumbnail_check_circle(
     entry: &LibraryEntry,
     thumbnail_rect: egui::Rect,
     selected: bool,
+    size: CheckSize,
 ) -> egui::Response {
-    let edge = if moduwu_design::Metrics::of(ui.ctx()).touch_layout {
-        48.0
-    } else {
-        CHECK_HIT_EDGE
-    };
-    let hit_rect = egui::Rect::from_min_size(
-        thumbnail_rect.min,
-        egui::vec2(
-            edge.min(thumbnail_rect.width()),
-            edge.min(thumbnail_rect.height()),
-        ),
-    );
     let response = ui
         .interact(
-            hit_rect,
+            size.hit_rect(thumbnail_rect),
             ui.make_persistent_id(("library-thumbnail-check-circle", &entry.asset.id)),
             Sense::CLICK,
         )
@@ -626,8 +665,8 @@ pub(super) fn thumbnail_check_circle(
             ),
         )
     });
-    let radius = CHECK_EDGE * 0.5;
-    let center = thumbnail_check_rect(thumbnail_rect).center();
+    let radius = size.circle * 0.5;
+    let center = size.circle(thumbnail_rect).center();
     let painter = ui.painter_at(thumbnail_rect);
     let fill = if selected {
         ui.visuals().selection.bg_fill
@@ -644,7 +683,7 @@ pub(super) fn thumbnail_check_circle(
             Color32::from_white_alpha(170)
         };
         let icon = moduwu_design::Glyph::from(moduwu_design::Icon::Check);
-        icon.paint(&painter, center, 14.0, color);
+        icon.paint(&painter, center, size.circle * CHECK_GLYPH, color);
     }
 
     response.on_hover_text(if selected {

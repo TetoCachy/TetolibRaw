@@ -909,8 +909,8 @@ fn review_current_photo(
     let Some(asset) = current_photo_asset(app) else {
         return false;
     };
-    review_then_move_on(ctx, app, false, frame, |app| {
-        app.review_photos(vec![asset], change);
+    review_then_move_on(ctx, app, vec![asset], false, frame, |app, assets| {
+        app.review_photos(assets, change);
         true
     })
 }

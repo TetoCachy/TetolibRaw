@@ -56,15 +56,29 @@ fn apply_rendered_thumbnail_limit(active_workers: usize) {
     );
 }
 
-/// A photo's place in the grid's order, noted before its review changes, which
-/// can re-sort the photos or hide it behind a filter.
+/// A photo's place in the grid's order, noted before a review change, which
+/// can re-sort the photos or hide them behind a filter.
 pub(crate) struct PhotoPlace {
     photo: LibraryAssetId,
     /// Whether the filters show the photo. Hidden, it still has the place it
     /// sorts to.
     shown: bool,
-    pub(crate) previous: Option<LibraryAsset>,
-    pub(crate) next: Option<LibraryAsset>,
+    /// The photos before it that change too, nearest first, up to one that
+    /// does not.
+    previous: Vec<LibraryAsset>,
+    /// The same after it.
+    next: Vec<LibraryAsset>,
+}
+
+impl PhotoPlace {
+    /// The photo before this one, or after it for `forward`.
+    pub(crate) fn neighbour(&self, forward: bool) -> Option<&LibraryAsset> {
+        if forward {
+            self.next.first()
+        } else {
+            self.previous.first()
+        }
+    }
 }
 
 impl LibraryState {
@@ -430,27 +444,42 @@ impl LibraryState {
         names.into_iter().cloned().collect()
     }
 
-    /// Where `photo` is in the grid's order; `None` when the library does not
-    /// have it.
-    pub(crate) fn place_of(&self, photo: &LibraryAssetId) -> Option<PhotoPlace> {
+    /// Where `photo` is in the grid's order, before the review of the
+    /// `changing` photos changes; `None` when the library does not have it.
+    pub(crate) fn place_of(
+        &self,
+        photo: &LibraryAssetId,
+        changing: &[LibraryAsset],
+    ) -> Option<PhotoPlace> {
         let index = self.filmstrip_index(photo)?;
         let visible = self.visible_entry_indices();
         let (before, after) = match visible.binary_search(&index) {
             Ok(position) => (position, position + 1),
             Err(position) => (position, position),
         };
-        let asset = |position: usize| Some(self.entries[*visible.get(position)?].asset.clone());
+        let changing: HashSet<_> = changing.iter().map(|asset| &asset.id).collect();
+        let nearest = |photos: &mut dyn Iterator<Item = &usize>| {
+            let mut nearest = Vec::new();
+            for &index in photos {
+                let asset = &self.entries[index].asset;
+                nearest.push(asset.clone());
+                if !changing.contains(&asset.id) {
+                    break;
+                }
+            }
+            nearest
+        };
         Some(PhotoPlace {
             photo: photo.clone(),
             shown: before != after,
-            previous: before.checked_sub(1).and_then(asset),
-            next: asset(after),
+            previous: nearest(&mut visible[..before].iter().rev()),
+            next: nearest(&mut visible[after..].iter()),
         })
     }
 
-    /// The photo to go on to once the photo at `place` has a new review: the
-    /// next one with `advance`, and a neighbour, rather the next one, when
-    /// the filters hide the photo now.
+    /// The photo to go on to from the one at `place` once the reviews have
+    /// changed: the next one with `advance`, and the nearest one still shown,
+    /// rather one after it, when the filters hide the photo now.
     pub(crate) fn photo_after_review(
         &self,
         place: PhotoPlace,
@@ -460,7 +489,10 @@ impl LibraryState {
         if !advance && !hidden {
             return None;
         }
-        place.next.or(place.previous.filter(|_| hidden))
+        let shown = |photos: Vec<LibraryAsset>| {
+            photos.into_iter().find(|asset| self.shows_photo(&asset.id))
+        };
+        shown(place.next).or_else(|| shown(place.previous).filter(|_| hidden))
     }
 
     pub(crate) fn filmstrip_item_aspect(&self, index: usize) -> f32 {

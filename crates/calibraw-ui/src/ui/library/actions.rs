@@ -43,7 +43,7 @@ pub(crate) enum LibraryAction {
 
 /// Whether photo actions can start: no file action, batch export or AI mask
 /// refresh is running.
-pub(super) fn library_actions_enabled(app: &CalibRawApp) -> bool {
+pub(crate) fn library_actions_enabled(app: &CalibRawApp) -> bool {
     !local_action_in_progress(app)
         && app.library_batch_export_progress().is_none()
         && app.library_ai_mask_refresh_status().is_none()
@@ -443,14 +443,13 @@ pub(crate) fn apply_library_action(
             if app.review_waits_for_open(&assets) {
                 return;
             }
-            let review = |app: &mut CalibRawApp| {
-                app.review_photos(assets, change);
-                true
-            };
             if app.ui.active_tab == AppTab::Develop {
-                review_then_move_on(ui.ctx(), app, false, frame, review);
+                review_then_move_on(ui.ctx(), app, assets, false, frame, |app, assets| {
+                    app.review_photos(assets, change);
+                    true
+                });
             } else {
-                review(app);
+                app.review_photos(assets, change);
             }
         }
         LibraryAction::Export(assets) => {
