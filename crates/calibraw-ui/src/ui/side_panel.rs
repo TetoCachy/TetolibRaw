@@ -6,6 +6,7 @@ use crate::app::{
 };
 use crate::i18n::tr;
 use crate::ui::components::preview_list::pointer_previews;
+use crate::ui::guide::{anchors, Anchor};
 use crate::ui::layout::{panel_header_height, panel_padding};
 use crate::ui::photo_contents;
 use crate::ui::sidebar::Sidebar;
@@ -118,6 +119,7 @@ pub(crate) fn show_history(ui: &mut Ui, app: &mut CalibRawApp) {
     let mut jump = None;
     let mut hovered = None;
     let mut snapshot_of = None;
+    let steps_top = ui.cursor().top();
     moduwu_design::tree(ui, |ui| {
         for entry in app.edit_history_entries().rev() {
             let current = entry.position == EditStepPosition::Current;
@@ -147,6 +149,9 @@ pub(crate) fn show_history(ui: &mut Ui, app: &mut CalibRawApp) {
             }
         }
     });
+    if app.edit_history_entries().nth(1).is_some() {
+        anchors::mark_start(ui, Anchor::HistorySteps, steps_top);
+    }
     if let Some(step) = snapshot_of {
         app.name_snapshot_of_step(step);
     } else if let Some(step) = jump {

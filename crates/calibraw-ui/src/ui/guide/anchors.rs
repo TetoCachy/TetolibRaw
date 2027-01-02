@@ -28,6 +28,8 @@ pub(crate) enum Anchor {
     QuickPreviewFocus,
     /// The button that opens the next photo in Quick preview.
     QuickPreviewNext,
+    /// Sort & filter, one of the things [`Self::LibraryFind`] covers.
+    LibraryFilter,
     /// The selection bar's Batch edit and Merge, where it has room for both.
     SelectionActions,
     /// The bar's More, if its menu has presets to apply.
@@ -91,6 +93,13 @@ pub(crate) enum Anchor {
     /// Remove, Clone and Heal.
     RetouchTools,
     RetouchBrush,
+    /// Where Clone and Heal copy from.
+    RetouchSource,
+    /// The edit history's steps, newest first, once there is one to go back
+    /// to.
+    HistorySteps,
+    /// The snapshots and the button that makes one.
+    Snapshots,
     ExportFile,
     /// Watermark, Frame and Carousel.
     ExportExtras,
@@ -179,6 +188,20 @@ pub(crate) fn mark(ui: &Ui, anchor: Anchor, rect: Rect) {
 /// Marks what `ui` drew since its cursor was at `top`, across its width.
 pub(crate) fn mark_block(ui: &Ui, anchor: Anchor, top: f32) {
     let bottom = ui.min_rect().bottom().max(top);
+    mark(
+        ui,
+        anchor,
+        Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=bottom),
+    );
+}
+
+/// Marks what `ui` drew since its cursor was at `top`, as [`mark_block`]
+/// does, but of a block higher than the panel only a start that fits: [`mark`]
+/// leaves a higher one where it is while any of it shows. It keeps some room
+/// to spare, as egui scrolls a little too far.
+pub(crate) fn mark_start(ui: &Ui, anchor: Anchor, top: f32) {
+    let room = ui.clip_rect().height() * 0.75;
+    let bottom = ui.min_rect().bottom().min(top + room).max(top);
     mark(
         ui,
         anchor,

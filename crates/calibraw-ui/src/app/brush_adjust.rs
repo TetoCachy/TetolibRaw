@@ -219,6 +219,12 @@ impl CalibRawApp {
         }
     }
 
+    /// Whether Clone or Heal is in use, and the next click paints rather than
+    /// places the source.
+    pub(crate) fn retouch_paints(&self) -> bool {
+        self.active_brush() == Some(ActiveBrush::Retouch) && !self.inpaint.source_pick_active
+    }
+
     /// Whether a brush with a feather is in use and has painted: on the
     /// selected Brush sub-mask, in Refine, or with Clone or Heal.
     pub(crate) fn feathered_brush_painted(&self) -> bool {
@@ -229,10 +235,8 @@ impl CalibRawApp {
                 !self.masks.stack.subject_refinement.dabs.is_empty()
             }
             Some(ActiveBrush::Retouch) => {
-                // The next click places the source while it is picked.
                 let strokes = &self.inpaint.edits.strokes;
-                !self.inpaint.source_pick_active
-                    && strokes.iter().any(|stroke| stroke.retouch.is_some())
+                self.retouch_paints() && strokes.iter().any(|stroke| stroke.retouch.is_some())
             }
             Some(
                 ActiveBrush::Refine { brush: false }

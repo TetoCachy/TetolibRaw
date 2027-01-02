@@ -676,7 +676,7 @@ impl CalibRawApp {
     /// layout: show `tab` in the left panel, or hide the panel when it shows
     /// `tab` already. Where the panel gives way to the photo, Info opens in
     /// the top bar's popover instead and History does nothing. The overlay
-    /// layout has Info in its tool panel and no history.
+    /// layout has both in its tool sheet.
     pub(crate) fn toggle_develop_side_panel(&mut self, tab: crate::app::SidePanelTab) {
         use crate::ui::layout::{develop_side_panel_fits, DevelopArrangement};
         let ctx = &self.egui_ctx;

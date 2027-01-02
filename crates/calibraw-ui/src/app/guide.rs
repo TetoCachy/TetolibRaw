@@ -242,27 +242,37 @@ impl CalibRawApp {
                 SidebarTab::Masks => Some(Tour::MaskEdit),
                 SidebarTab::Inpainting => Some(Tour::Retouch),
                 SidebarTab::Export => Some(Tour::Export),
-                SidebarTab::Info | SidebarTab::History => None,
+                // Docked, it shows in the left panel, beside a screen of its own.
+                SidebarTab::History => Some(Tour::History),
+                SidebarTab::Info => None,
             },
             AppTab::Settings => None,
         }
     }
 
     /// The tutorials about what shows on the screen besides its own, first
-    /// choice first: several photos selected, a brush that has painted and an
-    /// AI mask.
+    /// choice first.
     fn follow_ups(&self) -> impl Iterator<Item = Tour> {
         let library = self.ui.active_tab == AppTab::Library && !self.library.quick_preview_open();
         // A running merge or file action turns the selection's buttons off.
         let selection = library
             && self.library.selected_count() >= 2
             && !self.library.local_mutation_in_progress();
+        let focus_crops = library && self.library.view().focus_crops;
+        // Who picked Manual or placed a source knows how.
+        let source = self.retouch_paints() && self.inpaint.source_mode == RetouchSourceMode::Auto;
         let develop = self.ui.active_tab == AppTab::Develop;
         let masks = develop && self.ui.sidebar_tab == SidebarTab::Masks;
+        let history = develop
+            && self.develop_ui.side_panel_open
+            && self.develop_ui.side_panel_tab == SidePanelTab::History;
         [
             selection.then_some(Tour::Selection),
+            focus_crops.then_some(Tour::FocusCrops),
+            source.then_some(Tour::RetouchSource),
             self.feathered_brush_painted().then_some(Tour::Brush),
             masks.then(|| self.ai_mask_tour()).flatten(),
+            history.then_some(Tour::History),
         ]
         .into_iter()
         .flatten()
@@ -306,8 +316,25 @@ impl CalibRawApp {
         own_due
             .filter(|_| !after_refine)
             .into_iter()
-            .chain(self.follow_ups().filter(move |_| follow_ups))
+            .chain(
+                self.follow_ups().filter(move |&tour| {
+                    follow_ups && (tour != Tour::History || self.photo_unused())
+                }),
+            )
             .filter(|&tour| self.offers_tour(tour))
+    }
+
+    /// Whether a click on the photo does nothing special and no hovered choice
+    /// is previewed on it. History shows beside every tool, and its tutorial
+    /// waits for such a moment.
+    fn photo_unused(&self) -> bool {
+        matches!(
+            self.ui.sidebar_tab,
+            SidebarTab::Adjustments | SidebarTab::Presets | SidebarTab::Export
+        ) && self.develop_ui.area_picker.is_none()
+            && !self.develop_ui.point_color.picker_active
+            && self.previewed_preset().is_none()
+            && self.luts.hover.shown().is_none()
     }
 
     /// Whether the screen shows what its tutorial is about: Develop's photo
