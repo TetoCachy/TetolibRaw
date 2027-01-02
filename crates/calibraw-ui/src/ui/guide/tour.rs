@@ -18,6 +18,13 @@ pub(crate) enum Tour {
     Masks,
     /// The Masks panel with a mask selected.
     MaskEdit,
+    /// Refining a Subject or Background mask.
+    Refine,
+    /// A Subject or Background mask not refined yet.
+    SubjectMask,
+    PeopleMask,
+    /// A Sky or Object mask, which has no Refine.
+    AiMaskFix,
     Retouch,
     Export,
 }
@@ -71,23 +78,41 @@ impl Tour {
             Self::Crop => "crop",
             Self::Masks => "masks",
             Self::MaskEdit => "mask_edit",
+            Self::Refine => "refine",
+            Self::SubjectMask => "subject_mask",
+            Self::PeopleMask => "people_mask",
+            Self::AiMaskFix => "ai_mask_fix",
             Self::Retouch => "retouch",
             Self::Export => "export",
         }
     }
 
-    /// What a view must show for the tutorial to start: the grid's photos,
-    /// the photo in Quick preview, the mask kinds or the selected mask's
-    /// controls, which the tutorial is mostly about. Others start once
-    /// anything they point at shows.
-    pub(crate) const fn needs(self) -> Option<Anchor> {
+    /// What a view must show, one of these, for the tutorial to start: the
+    /// grid's photos, the photo in Quick preview, the mask kinds or the
+    /// selected mask's controls, which the tutorial is mostly about. Others,
+    /// with none, start once anything they point at shows.
+    pub(crate) const fn needs(self) -> &'static [Anchor] {
         match self {
-            Self::Library => Some(Anchor::LibraryGrid),
-            Self::QuickPreview => Some(Anchor::QuickPreviewPhoto),
-            Self::Masks => Some(Anchor::MaskKinds),
-            Self::MaskEdit => Some(Anchor::MaskAdjustments),
-            _ => None,
+            Self::Library => &[Anchor::LibraryGrid],
+            Self::QuickPreview => &[Anchor::QuickPreviewPhoto],
+            Self::Masks => &[Anchor::MaskKinds],
+            Self::MaskEdit => &[Anchor::MaskAdjustments],
+            Self::Refine => &[Anchor::RefineTools],
+            Self::SubjectMask => &[Anchor::RefineButton],
+            // Once people are found: one person has no chips, and a device may
+            // offer no parts.
+            Self::PeopleMask => &[Anchor::PeopleChips, Anchor::PeopleParts],
+            _ => &[],
         }
+    }
+
+    /// Whether the tutorial shows over a mask that may still be drawn, and so
+    /// waits for a pause between its strokes.
+    pub(crate) const fn over_a_mask(self) -> bool {
+        matches!(
+            self,
+            Self::MaskEdit | Self::Refine | Self::SubjectMask | Self::PeopleMask | Self::AiMaskFix
+        )
     }
 
     /// The tutorial's pages on `device`: up to [`MAX_SPOTS`] things each,
@@ -115,6 +140,14 @@ impl Tour {
             } else {
                 pointer
             }
+        };
+        // For the masks without Refine.
+        let fix_selection = || {
+            spot(
+                Anchor::MaskCombine,
+                tr("Fix the selection"),
+                tr("Subtract with Brush paints out what doesn't belong, Add with Brush paints in what is missing."),
+            )
         };
         match self {
             Self::Library => vec![
@@ -343,6 +376,61 @@ impl Tour {
                     ),
                 ],
             ],
+            Self::Refine => vec![
+                vec![
+                    spot(
+                        Anchor::RefineTools,
+                        tr("More than a brush"),
+                        tr("Object finds the outline of what you paint over. Path, Radial and Linear draw a shape."),
+                    ),
+                    spot(
+                        Anchor::RefineMode,
+                        tr("Add or subtract"),
+                        tr("Switches between adding to the subject and subtracting from it. A Background mask changes the other way round."),
+                    ),
+                ],
+                vec![
+                    spot(
+                        Anchor::Photo,
+                        tr("Paint on the photo"),
+                        pick(
+                            tr("Turn the mouse wheel or pinch to zoom in on the edge. Hold Space and drag to move the photo."),
+                            tr("Pinch to zoom in on the edge, and drag with two fingers to move the photo."),
+                        ),
+                    ),
+                    spot(
+                        Anchor::RefineButton,
+                        tr("Done"),
+                        tr("Your strokes stay. Press Refine again to add to them or to delete some."),
+                    ),
+                ],
+            ],
+            Self::SubjectMask => vec![vec![spot(
+                Anchor::RefineButton,
+                tr("Refine the edge"),
+                tr("Paint in a part the mask missed, or paint out what doesn't belong."),
+            )]],
+            // The faces have a page of their own: together with the parts they
+            // may be higher than the panel, which scrolls to both.
+            Self::PeopleMask => vec![
+                vec![spot(
+                    Anchor::PeopleChips,
+                    tr("Pick people"),
+                    pick(
+                        tr("Click a face here, or the person on the photo, to add them or take them out."),
+                        tr("Tap a face here, or the person on the photo, to add them or take them out."),
+                    ),
+                )],
+                vec![
+                    spot(
+                        Anchor::PeopleParts,
+                        tr("Only a part"),
+                        tr("Turn on Hair, Clothes or another part to select only that. With several on, Separate masks gives each a mask of its own."),
+                    ),
+                    fix_selection(),
+                ],
+            ],
+            Self::AiMaskFix => vec![vec![fix_selection()]],
             Self::Retouch => vec![vec![
                 spot(
                     Anchor::RetouchTools,

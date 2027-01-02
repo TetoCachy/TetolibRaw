@@ -394,6 +394,9 @@ impl Sidebar {
                                 look,
                                 enabled.then_some(egui::Sense::click()),
                             );
+                            if control == QuickControl::RefinementMode {
+                                anchors::mark(ui, Anchor::RefineMode, slot);
+                            }
                             if response.clicked() {
                                 let mode = if erasing {
                                     BrushMode::Paint

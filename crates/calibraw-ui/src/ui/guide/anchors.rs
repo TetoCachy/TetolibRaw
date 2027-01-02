@@ -66,6 +66,18 @@ pub(crate) enum Anchor {
     MaskMenu,
     /// The selected mask's controls.
     MaskAdjustments,
+    /// Refine on a Subject or Background mask, which reads Done while
+    /// refining.
+    RefineButton,
+    /// The tools Refine picks an area with.
+    RefineTools,
+    /// Whether Refine adds or subtracts: the panel's choice, or the button
+    /// over the photo.
+    RefineMode,
+    /// The faces of the people found, where there are several.
+    PeopleChips,
+    /// The parts of a person a People mask can select, once people are found.
+    PeopleParts,
     /// Remove, Clone and Heal.
     RetouchTools,
     RetouchBrush,
