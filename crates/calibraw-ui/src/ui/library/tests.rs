@@ -74,7 +74,7 @@ fn a_display_request_is_answered_by_a_load_that_finished_after_it() {
             }
             Err("no preview".to_owned())
         });
-        run_thumbnail_workers(worker, 1, load);
+        run_thumbnail_workers(worker, 1, load, || {});
     });
     let next_thumbnail = || loop {
         match events.recv_timeout(Duration::from_secs(10)).unwrap() {

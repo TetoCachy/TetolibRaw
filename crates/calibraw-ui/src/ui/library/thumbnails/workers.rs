@@ -8,10 +8,13 @@ use std::sync::Condvar;
 pub(in crate::ui::library) type ThumbnailLoader =
     Arc<dyn Fn(&LibraryAsset) -> Result<LoadedLibraryThumbnail, String> + Send + Sync + 'static>;
 
+/// Sends the catalog, then loads its thumbnails on `worker_count` threads until
+/// the scan is cancelled. `meanwhile` runs on this thread while they work.
 pub(in crate::ui::library) fn run_thumbnail_workers(
     worker: ThumbnailWorker,
     worker_count: usize,
     load: ThumbnailLoader,
+    meanwhile: impl FnOnce(),
 ) {
     let ThumbnailWorker {
         assets,
@@ -87,6 +90,7 @@ pub(in crate::ui::library) fn run_thumbnail_workers(
         );
         return;
     }
+    meanwhile();
     for handle in handles {
         if handle.join().is_err() {
             log::warn!("a thumbnail worker panicked");

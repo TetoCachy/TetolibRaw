@@ -102,7 +102,8 @@ const DARKTABLE_VERSION: Property = Property {
 };
 
 /// The review an XMP file records: each field is `None` where the file has
-/// no property for it. Serialized in the media library's folder caches.
+/// no property for it. Serialized in the library's folder caches
+/// (`display_metadata_cache`, whose version a change to how it is read bumps).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct XmpReview {
     rating: Option<u8>,

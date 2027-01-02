@@ -1441,6 +1441,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Zoom de l’aperçu. À 100 %, un pixel de la photo correspond à un pixel de l’écran. Cliquez sur la valeur pour choisir Adapter ou 100 %, ou appuyez sur {fit} et {native}. Double-cliquez sur la photo pour passer de l’un à l’autre.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Zoom de l’aperçu. À 100 %, un pixel de la photo correspond à un pixel de l’écran. Touchez la valeur pour choisir Adapter ou 100 %, ou touchez deux fois la photo pour passer de l’un à l’autre.",
   "Previews {completed}/{total}": "Aperçus {completed}/{total}",
+  "Ratings {completed}/{total}": "Notes {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Mode de profil",
   "Profile tone curve": "Courbe des tonalités du profil",

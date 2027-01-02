@@ -1441,6 +1441,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Zoom på forhåndsvisning. 100 % viser én fotopixel pr. skærmpixel. Klik på værdien for Tilpas og 100 %, eller tryk på {fit} og {native}. Dobbeltklik på fotoet for at skifte mellem dem.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Zoom på forhåndsvisning. 100 % viser én fotopixel pr. skærmpixel. Tryk på værdien for Tilpas og 100 %, eller dobbelttryk på fotoet for at skifte mellem dem.",
   "Previews {completed}/{total}": "Forhåndsvisninger {completed}/{total}",
+  "Ratings {completed}/{total}": "Bedømmelser {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Profiltilstand",
   "Profile tone curve": "Profilets tonekurve",

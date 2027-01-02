@@ -1339,6 +1339,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Preview zoom. 100% shows one photograph pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photograph to switch between them.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Preview zoom. 100% shows one photograph pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photograph to switch between them.",
   "Previews {completed}/{total}": "Previews {completed}/{total}",
+  "Ratings {completed}/{total}": "Ratings {completed}/{total}",
   "Profile": "Profile",
   "Profile mode": "Profile mode",
   "Profile tone curve": "Profile tone curve",

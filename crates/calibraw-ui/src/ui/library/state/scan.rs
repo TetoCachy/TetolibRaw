@@ -30,6 +30,7 @@ impl LibraryState {
         self.event_receiver = Some(event_receiver);
         self.request_sender = Some(request_sender);
         self.thumbnail_progress = ThumbnailBackgroundProgress::default();
+        self.late_reviews = Arc::default();
         self.developed.cancel();
         let renders_saved_edits = self.renders_saved_edits();
         for entry in &mut self.entries {
@@ -75,6 +76,12 @@ impl LibraryState {
                 return;
             };
             self.status = tr_fmt("Scanning {folder}…", &[("folder", &folder.display())]);
+            let late_reviews = Arc::clone(&self.late_reviews);
+            let shown_reviews = self
+                .entries
+                .iter()
+                .map(|entry| (entry.asset.id.clone(), entry.review()))
+                .collect();
             std::thread::Builder::new()
                 .name("calibraw-library".to_owned())
                 .spawn(move || {
@@ -99,26 +106,40 @@ impl LibraryState {
                         generation,
                         hard_drive: crate::platform::is_on_hard_drive(&folder),
                     });
-                    let scan = match scan_folder(&folder, include_subfolders, || {
-                        cancellation.load(Ordering::Acquire) != generation
-                    }) {
-                        Ok(result) => result,
-                        Err(error) => {
-                            send_scan_failure(&event_sender, generation, error, &repaint);
-                            return;
-                        }
-                    };
+                    let scan =
+                        match scan_folder(&folder, include_subfolders, &shown_reviews, || {
+                            cancellation.load(Ordering::Acquire) != generation
+                        }) {
+                            Ok(result) => result,
+                            Err(error) => {
+                                send_scan_failure(&event_sender, generation, error, &repaint);
+                                return;
+                            }
+                        };
                     let Some(FolderScan {
                         assets,
                         warning_count,
                         truncated,
                         deferred_metadata,
+                        unread_xmp,
                     }) = scan
                     else {
                         return;
                     };
                     let deferred_metadata = Arc::new(deferred_metadata);
                     let worker_metadata = Arc::clone(&deferred_metadata);
+                    let review_repaint = repaint.clone();
+                    let review_gate = Arc::clone(&decode_gate);
+                    let review_cancellation = Arc::clone(&cancellation);
+                    let read_reviews = || {
+                        deferred_metadata.read_xmp_reviews(
+                            unread_xmp,
+                            &late_reviews,
+                            &review_gate,
+                            || review_cancellation.load(Ordering::Acquire) != generation,
+                            || review_repaint.request_repaint(),
+                        );
+                    };
                     run_thumbnail_workers(
                         ThumbnailWorker {
                             assets,
@@ -136,6 +157,7 @@ impl LibraryState {
                         Arc::new(move |asset| {
                             load_desktop_library_thumbnail(asset, &worker_metadata)
                         }),
+                        read_reviews,
                     );
                     // Keeps metadata read since the last periodic save when the
                     // workers stop before every photo was read.
@@ -214,6 +236,7 @@ impl LibraryState {
                                 asset,
                             )
                         }),
+                        || {},
                     );
                     // Keeps what was read since the last periodic save when the
                     // workers stop before every photo was read.
@@ -617,6 +640,17 @@ impl LibraryState {
                     break;
                 }
                 _ => {}
+            }
+        }
+        // They are of the catalog, which may not have arrived yet.
+        if !self.scanning {
+            for late in self.late_reviews.take() {
+                // A rating given since the catalog was sent stays.
+                if self.review_of(&late.asset) == Some(late.shown)
+                    && !self.review_save_pending(&late.asset)
+                {
+                    review_sort_changed |= self.show_review(&late.asset, late.review);
+                }
             }
         }
         if review_sort_changed || date_sort_changed || edit_sort_changed {

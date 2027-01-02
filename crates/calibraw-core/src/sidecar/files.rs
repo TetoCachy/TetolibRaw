@@ -374,10 +374,23 @@ pub fn decode_sidecar_metadata(bytes: &[u8]) -> Result<SidecarMetadata, SidecarE
 /// [`xmp_review::resolve_photo_review`] combines them, so a sidecar saved with
 /// it keeps a review read from XMP.
 pub fn load_sidecar_metadata(photo: &PhotoFile) -> Result<SidecarMetadata, SidecarError> {
+    load_sidecar_metadata_with(photo, |preferred| {
+        Some(xmp_review::read_photo_xmp_review(photo.path(), preferred).review)
+    })
+}
+
+/// [`load_sidecar_metadata`] with the review the photo's XMP records from
+/// `recorded`, which is asked only when it counts. While `recorded` does not
+/// know it, the sidecar's stands in.
+pub fn load_sidecar_metadata_with(
+    photo: &PhotoFile,
+    recorded: impl FnOnce(xmp_review::XmpSidecarName) -> Option<xmp_review::XmpReview>,
+) -> Result<SidecarMetadata, SidecarError> {
     let sidecar = read_sidecar(photo)?
         .map(|bytes| decode_sidecar_metadata(&bytes))
         .transpose()?;
-    let review = xmp_review::resolve_photo_review(photo, sidecar.map(|sidecar| sidecar.review));
+    let stored_review = sidecar.map(|sidecar| sidecar.review);
+    let review = xmp_review::resolve_photo_review_with(photo, stored_review, recorded);
     Ok(SidecarMetadata {
         review,
         ..sidecar.unwrap_or_default()

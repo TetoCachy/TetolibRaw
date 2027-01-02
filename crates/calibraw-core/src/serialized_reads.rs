@@ -2,9 +2,9 @@
 //!
 //! On a rotational disk, several workers reading different files at once make
 //! the head seek between them, which is slower than reading one file after
-//! another. When enabled, the read-heavy sections of thumbnail, display-metadata
-//! and RAW loading run one at a time; decoding and resampling stay outside the
-//! gate and keep running in parallel.
+//! another. When enabled, the read-heavy sections of thumbnail, display-metadata,
+//! XMP review and RAW loading run one at a time; decoding and resampling stay
+//! outside the gate and keep running in parallel.
 //!
 //! The gate is a leaf lock: code holding it only reads files and parses
 //! headers, and never waits for a lock that may be held while waiting for the

@@ -1372,6 +1372,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Zoomstufe der Vorschau. Bei 100 % entspricht ein Fotopixel einem Bildschirmpixel. Klicke auf den Wert, um zwischen „Einpassen“ und 100 % zu wählen, oder drücke {fit} beziehungsweise {native}. Mit einem Doppelklick auf das Foto wechselst du zwischen beiden Ansichten.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Zoomstufe der Vorschau. Bei 100 % entspricht ein Fotopixel einem Bildschirmpixel. Tippe auf den Wert, um zwischen „Einpassen“ und 100 % zu wählen, oder doppeltippe auf das Foto, um zwischen beiden Ansichten zu wechseln.",
   "Previews {completed}/{total}": "Vorschauen {completed}/{total}",
+  "Ratings {completed}/{total}": "Bewertungen {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Profilmodus",
   "Profile tone curve": "Gradationskurve des Profils",

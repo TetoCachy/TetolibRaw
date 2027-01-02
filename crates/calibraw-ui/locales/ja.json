@@ -1372,6 +1372,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "プレビューのズーム。100%では写真の1ピクセルが画面の1ピクセルに対応します。値をクリックすると「画面に合わせる」と100%を切り替えられます。または{fit}と{native}を押してください。写真をダブルクリックしても切り替えられます。",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "プレビューのズーム。100%では写真の1ピクセルが画面の1ピクセルに対応します。値をタップすると「画面に合わせる」と100%を切り替えられます。写真をダブルタップしても切り替えられます。",
   "Previews {completed}/{total}": "プレビュー{completed}/{total}",
+  "Ratings {completed}/{total}": "評価{completed}/{total}",
   "Profile": "プロファイル",
   "Profile mode": "プロファイルモード",
   "Profile tone curve": "プロファイルのトーンカーブ",

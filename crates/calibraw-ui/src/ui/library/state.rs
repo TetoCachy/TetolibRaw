@@ -183,6 +183,7 @@ impl LibraryState {
             decoding_paused: Arc::new(AtomicBool::new(false)),
             decode_gate: Arc::new(RwLock::new(())),
             thumbnail_progress: ThumbnailBackgroundProgress::default(),
+            late_reviews: Arc::default(),
             developed: DevelopedRenders::default(),
             focus: LibraryFocus::default(),
             saved_edits_gpu: None,
@@ -520,12 +521,14 @@ impl LibraryState {
         self.saved_edits_gpu.as_ref()
     }
 
-    /// The previews loading, or after them the saved edits rendering, or
-    /// after those the photos being read for their focus.
+    /// The ratings being read, or after them the previews loading, or after
+    /// those the saved edits rendering, or at last the photos being read for
+    /// their focus.
     pub(crate) fn thumbnail_background_progress(&self) -> Option<ThumbnailProgress> {
         let paused = self.decoding_paused.load(Ordering::Acquire);
-        self.thumbnail_progress
-            .snapshot(paused)
+        self.late_reviews
+            .progress()
+            .or_else(|| self.thumbnail_progress.snapshot(paused))
             .or_else(|| self.developed_render_progress(paused))
             .or_else(|| self.focus_progress(paused))
     }
@@ -712,6 +715,7 @@ impl LibraryState {
         self.event_receiver = None;
         self.request_sender = None;
         self.thumbnail_progress = ThumbnailBackgroundProgress::default();
+        self.late_reviews = Arc::default();
         self.scanning = false;
         self.usage_clock = 0;
         for entry in &mut self.entries {

@@ -1372,6 +1372,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "प्रीव्यू ज़ूम। 100% पर फ़ोटो का एक पिक्सेल स्क्रीन के एक पिक्सेल से मेल खाता है। फ़िट और 100% के बीच जाने के लिए मान पर क्लिक करें या {fit} और {native} दबाएँ। दोनों के बीच बदलने के लिए फ़ोटो पर डबल-क्लिक करें।",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "प्रीव्यू ज़ूम। 100% पर फ़ोटो का एक पिक्सेल स्क्रीन के एक पिक्सेल से मेल खाता है। फ़िट और 100% के बीच जाने के लिए मान पर टैप करें या फ़ोटो पर दो बार टैप करें।",
   "Previews {completed}/{total}": "प्रीव्यू {completed}/{total}",
+  "Ratings {completed}/{total}": "रेटिंग {completed}/{total}",
   "Profile": "प्रोफ़ाइल",
   "Profile mode": "प्रोफ़ाइल मोड",
   "Profile tone curve": "प्रोफ़ाइल टोन कर्व",

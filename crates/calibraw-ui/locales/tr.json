@@ -1335,6 +1335,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Önizleme yakınlaştırması. %100, her fotoğraf pikselinin ekranda bir piksele karşılık gelmesidir. Sığdır ve %100 arasında geçiş için değere tıklayın veya {fit} ve {native} tuşlarına basın. Aralarında geçiş yapmak için fotoğrafa çift tıklayın.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Önizleme yakınlaştırması. %100, her fotoğraf pikselinin ekranda bir piksele karşılık gelmesidir. Sığdır ve %100 arasında geçiş için değere dokunun veya aralarında geçiş yapmak için fotoğrafa iki kez dokunun.",
   "Previews {completed}/{total}": "Önizlemeler {completed}/{total}",
+  "Ratings {completed}/{total}": "Puanlar {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Profil kipi",
   "Profile tone curve": "Profil ton eğrisi",

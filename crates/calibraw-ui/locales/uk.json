@@ -1335,6 +1335,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Масштаб попереднього перегляду. За 100 % один піксель фотографії відповідає одному пікселю екрана. Клацніть значення, щоб перемикатися між «Уписати» й «100 %», або натисніть {fit} та {native}. Двічі клацніть фотографію, щоб перемикати ці режими.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Масштаб попереднього перегляду. За 100 % один піксель фотографії відповідає одному пікселю екрана. Торкніться значення, щоб перемикатися між «Уписати» й «100 %», або двічі торкніться фотографії, щоб перемикати ці режими.",
   "Previews {completed}/{total}": "Попередні перегляди {completed}/{total}",
+  "Ratings {completed}/{total}": "Оцінки {completed}/{total}",
   "Profile": "Профіль",
   "Profile mode": "Режим профілю",
   "Profile tone curve": "Крива тонів профілю",

@@ -47,6 +47,16 @@ impl ReviewChange {
         }
         review
     }
+
+    /// The change to save for a photo that shows `result` of it: a toggle
+    /// becomes the flag shown, as the photo may have another one than the
+    /// library has read.
+    pub(crate) fn settled_by(self, result: Option<PhotoReview>) -> Self {
+        match (self, result) {
+            (Self::TogglePick, Some(review)) => Self::Flag(review.flag),
+            _ => self,
+        }
+    }
 }
 
 /// A rating, flag or label key press.
@@ -89,8 +99,7 @@ impl ReviewFeedback {
     ) -> Self {
         let change = match (change, single_result) {
             (ReviewChange::StepRating(_), Some(review)) => ReviewChange::Rating(review.rating),
-            (ReviewChange::TogglePick, Some(review)) => ReviewChange::Flag(review.flag),
-            _ => change,
+            _ => change.settled_by(single_result),
         };
         Self {
             change,
@@ -904,7 +913,7 @@ pub(crate) fn current_photo_asset(app: &CalibRawApp) -> Option<LibraryAsset> {
     if let Some(index) = app.library.filmstrip_index(&LibraryAssetId::from(photo)) {
         return Some(app.library.entries[index].asset.clone());
     }
-    Some(match photo {
+    let mut asset = match photo {
         SidecarTarget::Desktop(photo) => {
             LibraryAsset::from_desktop_photo(photo.clone(), 0, 0, None)
         }
@@ -921,5 +930,7 @@ pub(crate) fn current_photo_asset(app: &CalibRawApp) -> Option<LibraryAsset> {
                 subfolder: String::new(),
             })
         }
-    })
+    };
+    asset.metadata.review = app.develop.review;
+    Some(asset)
 }

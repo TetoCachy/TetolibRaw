@@ -1441,6 +1441,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Zoom de vista previa. Al 100 %, cada píxel de la foto corresponde a un píxel de pantalla. Haz clic en el valor para elegir Encajar o 100 %, o pulsa {fit} y {native}. Haz doble clic en la foto para alternar entre ambos.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Zoom de vista previa. Al 100 %, cada píxel de la foto corresponde a un píxel de pantalla. Toca el valor para elegir Encajar o 100 %, o toca dos veces la foto para alternar entre ambos.",
   "Previews {completed}/{total}": "Vistas previas {completed}/{total}",
+  "Ratings {completed}/{total}": "Valoraciones {completed}/{total}",
   "Profile": "Perfil",
   "Profile mode": "Modo de perfil",
   "Profile tone curve": "Curva de tonos del perfil",

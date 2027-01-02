@@ -190,10 +190,25 @@ impl XmpFiles for DesktopXmpFiles<'_> {
 /// it has no sidecar) and, as the settings say, its XMP, which records none
 /// for a virtual copy.
 pub fn resolve_photo_review(photo: &PhotoFile, sidecar_review: Option<PhotoReview>) -> PhotoReview {
-    if photo.copy().is_some() {
-        return sidecar_review.unwrap_or_default();
-    }
-    resolve_review(&DesktopXmpFiles(photo.path()), sidecar_review)
+    resolve_photo_review_with(photo, sidecar_review, |preferred| {
+        Some(read_photo_xmp_review(photo.path(), preferred).review)
+    })
+}
+
+/// [`resolve_photo_review`] with the review the photo's XMP records from
+/// `recorded`, which is asked only when it counts. While `recorded` does not
+/// know it, the sidecar's stands in.
+pub(super) fn resolve_photo_review_with(
+    photo: &PhotoFile,
+    sidecar_review: Option<PhotoReview>,
+    recorded: impl FnOnce(XmpSidecarName) -> Option<XmpReview>,
+) -> PhotoReview {
+    let resolved = if photo.copy().is_some() {
+        None
+    } else {
+        resolve_review_from(sidecar_review, recorded)
+    };
+    resolved.or(sidecar_review).unwrap_or_default()
 }
 
 /// [`resolve_photo_review`] for a photo whose XMP `files` reaches.
@@ -221,13 +236,37 @@ pub fn resolve_review_from(
     Some(with_label_names(|names| recorded.over(base, names)))
 }
 
+/// What [`read_photo_xmp_review`] found.
+pub struct RecordedReview {
+    pub review: XmpReview,
+    /// Whether a file could not be read, so that another read may find more
+    /// though no file changed.
+    pub incomplete: bool,
+}
+
+/// Whether the file `error` is about may read well another time without having
+/// changed: its storage failed, not its content.
+fn is_storage_failure(error: &SidecarError) -> bool {
+    matches!(error, SidecarError::Io(error) if error.kind() != std::io::ErrorKind::InvalidData)
+}
+
+/// [`read_xmp_review`] for the photo at a desktop path.
+pub fn read_photo_xmp_review(path: &Path, preferred: XmpSidecarName) -> RecordedReview {
+    read_recorded_review(&DesktopXmpFiles(path), preferred)
+}
+
 /// The review the photo's XMP records: from the first of its XMP sidecars
 /// that records a rating or flag, `preferred` name first, else from the packet
 /// embedded in the photo file. A label found on the way there wins over a
 /// later one. An unreadable file is logged and passed over.
 pub fn read_xmp_review(files: &dyn XmpFiles, preferred: XmpSidecarName) -> XmpReview {
+    read_recorded_review(files, preferred).review
+}
+
+fn read_recorded_review(files: &dyn XmpFiles, preferred: XmpSidecarName) -> RecordedReview {
     // At most a label, from the sidecars read so far.
     let mut found = XmpReview::default();
+    let mut incomplete = false;
     for name in sidecar_names(preferred) {
         match files
             .read_sidecar(name)
@@ -237,14 +276,20 @@ pub fn read_xmp_review(files: &dyn XmpFiles, preferred: XmpSidecarName) -> XmpRe
                 let rated = !review.is_unrated();
                 found = review.with_label_of(found);
                 if rated {
-                    return found;
+                    return RecordedReview {
+                        review: found,
+                        incomplete,
+                    };
                 }
             }
             Ok(None) => {}
-            Err(error) => log::warn!(
-                "could not read the rating in {}: {error}",
-                files.sidecar_location(name)
-            ),
+            Err(error) => {
+                incomplete |= is_storage_failure(&error);
+                log::warn!(
+                    "could not read the rating in {}: {error}",
+                    files.sidecar_location(name)
+                );
+            }
         }
     }
     let embedded = match files.embedded_packet() {
@@ -257,6 +302,7 @@ pub fn read_xmp_review(files: &dyn XmpFiles, preferred: XmpSidecarName) -> XmpRe
         }),
         Ok(None) => XmpReview::default(),
         Err(error) => {
+            incomplete |= is_storage_failure(&error);
             log::warn!(
                 "could not read the XMP in {}: {error}",
                 files.photo_location()
@@ -264,7 +310,10 @@ pub fn read_xmp_review(files: &dyn XmpFiles, preferred: XmpSidecarName) -> XmpRe
             XmpReview::default()
         }
     };
-    embedded.with_label_of(found)
+    RecordedReview {
+        review: embedded.with_label_of(found),
+        incomplete,
+    }
 }
 
 /// [`save_review`] for a photo at a desktop path; nothing for a virtual copy.

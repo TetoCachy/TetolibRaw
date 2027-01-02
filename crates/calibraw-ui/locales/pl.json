@@ -1339,6 +1339,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Powiększenie podglądu. Przy 100% jeden piksel zdjęcia odpowiada jednemu pikselowi ekranu. Kliknij wartość, aby wybrać Dopasuj lub 100%, albo naciśnij {fit} lub {native}. Kliknij dwukrotnie zdjęcie, aby przełączać te tryby.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Powiększenie podglądu. Przy 100% jeden piksel zdjęcia odpowiada jednemu pikselowi ekranu. Dotknij wartości, aby wybrać Dopasuj lub 100%, albo dotknij dwukrotnie zdjęcie, aby przełączać te tryby.",
   "Previews {completed}/{total}": "Podglądy {completed}/{total}",
+  "Ratings {completed}/{total}": "Oceny {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Tryb profilu",
   "Profile tone curve": "Krzywa tonalna profilu",

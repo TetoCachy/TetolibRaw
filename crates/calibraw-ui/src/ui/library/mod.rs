@@ -437,18 +437,15 @@ pub(crate) struct LibraryAsset {
 }
 
 impl LibraryAsset {
+    /// The photo without its review and edit state, which reading its sidecar
+    /// gives.
     pub(crate) fn from_desktop_photo(
         photo: PhotoFile,
         bytes: u64,
         modified_seconds: u64,
         dimensions_hint: Option<[u32; 2]>,
     ) -> Self {
-        let path = photo.path();
-        let sidecar = crate::sidecar::load_sidecar_metadata(&photo).unwrap_or_else(|error| {
-            log::warn!("Could not read review for {}: {error}", path.display());
-            crate::sidecar::SidecarMetadata::default()
-        });
-        let display_path = path.display().to_string();
+        let display_path = photo.path().display().to_string();
         let locator = SidecarTarget::Desktop(photo);
         Self {
             id: LibraryAssetId::from(&locator),
@@ -456,8 +453,8 @@ impl LibraryAsset {
             display_path,
             locator,
             metadata: LibraryAssetMetadata {
-                review: sidecar.review,
-                edited: sidecar.edited,
+                review: crate::sidecar::PhotoReview::default(),
+                edited: false,
                 bytes,
                 dimensions_hint,
                 iso_speed: 0.0,
@@ -667,6 +664,8 @@ pub(crate) struct ThumbnailProgress {
 /// What the library's background work is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ThumbnailStage {
+    /// Reading the ratings XMP files record, beside the previews.
+    Ratings,
     /// Loading every photo's preview.
     Previews,
     /// Rendering the saved edits that previews do not show, after them.
@@ -1136,6 +1135,7 @@ pub(crate) struct LibraryState {
     decoding_paused: Arc<AtomicBool>,
     decode_gate: Arc<RwLock<()>>,
     thumbnail_progress: ThumbnailBackgroundProgress,
+    late_reviews: Arc<LateReviews>,
     /// Renders the saved edits of photos whose thumbnail does not show them.
     developed: DevelopedRenders,
     /// Focus crops, Quick preview and the comparison of bursts.

@@ -943,6 +943,7 @@ fn thumbnail_progress(app: &CalibRawApp) -> Option<(String, f32)> {
         ("total", &progress.total),
     ];
     let phase = match progress.stage {
+        ThumbnailStage::Ratings => tr_fmt("Ratings {completed}/{total}", &counts),
         ThumbnailStage::Previews => tr_fmt("Previews {completed}/{total}", &counts),
         ThumbnailStage::Edits => tr_fmt("Edits {completed}/{total}", &counts),
         ThumbnailStage::Focus => tr_fmt("Focus {completed}/{total}", &counts),

@@ -1,7 +1,7 @@
 //! Per-folder cache of what the library shows of each photo without opening
-//! it: display metadata (oriented dimensions and capture settings) and, for
-//! libraries whose sidecars are slow to reach, a summary of each sidecar and
-//! the review its XMP records.
+//! it: display metadata (oriented dimensions and capture settings), the review
+//! its XMP records where that is read and, for libraries whose sidecars are
+//! slow to reach, a summary of each sidecar.
 //!
 //! One JSON file per folder lives in the thumbnail cache, so clearing that
 //! cache clears it too. Entries are keyed by file name. Display metadata is
@@ -25,8 +25,8 @@ use std::time::UNIX_EPOCH;
 
 /// The file name ending of a folder's cache, after an identity of the folder.
 pub const CACHE_SUFFIX: &str = ".calibraw-folder-metadata.json";
-/// Bump when display-metadata extraction or the stored sidecar summary
-/// changes, so stored values are re-read.
+/// Bump when display-metadata extraction, the stored sidecar summary or how a
+/// review is read from XMP changes, so stored values are re-read.
 const CACHE_VERSION: u32 = 5;
 const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -34,7 +34,8 @@ const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileStamp {
     bytes: u64,
-    /// Modification time in nanoseconds since the Unix epoch; 0 when unavailable.
+    /// Modification time in nanoseconds since the Unix epoch, or the time
+    /// [`Self::of_last_change`] found; 0 when unavailable.
     modified_nanos: u64,
 }
 
@@ -58,6 +59,23 @@ impl FileStamp {
             bytes: metadata.len(),
             modified_nanos,
         }
+    }
+
+    /// [`Self::from_metadata`] with the time the file last changed in any way,
+    /// where the system records a later one: a rating can be written without
+    /// changing the size, and some tools put the modification time back. On
+    /// Windows such a change stays unnoticed.
+    pub fn of_last_change(metadata: &fs::Metadata) -> Self {
+        let stamp = Self::from_metadata(metadata);
+        #[cfg(unix)]
+        let stamp = {
+            use std::os::unix::fs::MetadataExt;
+            let seconds = u64::try_from(metadata.ctime()).unwrap_or(0);
+            let nanos = u64::try_from(metadata.ctime_nsec()).unwrap_or(0);
+            let changed = seconds.saturating_mul(1_000_000_000).saturating_add(nanos);
+            Self::new(stamp.bytes, stamp.modified_nanos.max(changed))
+        };
+        stamp
     }
 }
 
@@ -107,8 +125,7 @@ impl XmpSources {
 struct CacheDocument<'a> {
     version: u32,
     entries: Cow<'a, HashMap<String, CachedEntry>>,
-    /// Absent from the caches of libraries that read sidecars directly, whose
-    /// files therefore keep their earlier layout.
+    /// Absent from the caches of libraries that read sidecars directly.
     #[serde(default, skip_serializing_if = "is_empty")]
     sidecars: Cow<'a, HashMap<String, CachedSidecar>>,
     /// Absent where no review was read from XMP; caches from before it was

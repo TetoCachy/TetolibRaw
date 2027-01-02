@@ -1441,6 +1441,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Mărirea previzualizării. La 100%, un pixel al fotografiei corespunde unui pixel de ecran. Fă clic pe valoare pentru a alege Încadrare sau 100%, ori apasă {fit} și {native}. Fă dublu clic pe fotografie pentru a comuta între ele.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Mărirea previzualizării. La 100%, un pixel al fotografiei corespunde unui pixel de ecran. Atinge valoarea pentru a alege Încadrare sau 100%, ori atinge fotografia de două ori pentru a comuta între ele.",
   "Previews {completed}/{total}": "Previzualizări {completed}/{total}",
+  "Ratings {completed}/{total}": "Evaluări {completed}/{total}",
   "Profile": "Profil",
   "Profile mode": "Mod profil",
   "Profile tone curve": "Curba de tonuri a profilului",

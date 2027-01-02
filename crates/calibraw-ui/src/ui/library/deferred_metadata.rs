@@ -3,21 +3,32 @@
 //! summaries of sidecars and the XMP reviews that changed.
 //!
 //! A scan reads only the folder listings and the folder caches, so the
-//! catalog appears at once. A worker reads what is missing from the same open
-//! as the embedded preview where it can, and records it here. A scan that
-//! includes subfolders keeps one cache per folder its photos are in.
+//! catalog appears at once; a desktop folder's also reads the sidecars, and
+//! the XMP reviews that changed once the catalog shows
+//! ([`DeferredFolderMetadata::read_xmp_reviews`]). A worker reads what is
+//! missing from the same open as the embedded preview where it can, and
+//! records it here. A scan that includes subfolders keeps one cache per folder
+//! its photos are in.
 
 use super::*;
-use crate::sidecar::xmp_review::XmpReview;
-use crate::sidecar::SidecarSummary;
+use crate::sidecar::xmp_review::{read_photo_xmp_review, XmpReview, XmpSidecarName};
+use crate::sidecar::{load_sidecar_metadata_with, PhotoReview, SidecarSummary};
 use crate::ui::capture_format::equipment_name;
 use calibraw_core::display_metadata_cache::{FileStamp, FolderDisplayMetadataCache, XmpSources};
 use calibraw_core::pipeline::RawDisplayMetadata;
+use std::ffi::OsStr;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{MutexGuard, PoisonError};
 
 /// Entries recorded since the folder caches were last written; bounds the work
 /// lost when the app closes during indexing.
 const SAVE_INTERVAL: usize = 32;
+/// How often the library shows what the pass over unread XMP found.
+const REVIEW_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+/// How often that pass writes the folder caches, which are written whole.
+const REVIEW_SAVE_INTERVAL: Duration = Duration::from_secs(5);
+/// Lets another thread take the serialized-read gate between two reads.
+const SERIALIZED_READ_PAUSE: Duration = Duration::from_millis(1);
 
 /// What the folder listing and its cache say about a photo's sidecar.
 #[derive(Clone, Debug)]
@@ -88,6 +99,60 @@ struct CacheKey {
     file_name: OsString,
 }
 
+/// A desktop photo whose XMP changed since its review was read, or whose
+/// review never was.
+pub(in crate::ui::library) struct UnreadXmp {
+    asset: LibraryAssetId,
+    photo: PhotoFile,
+    key: CacheKey,
+    /// `None` when the photo's version is unknown, so that what is read is
+    /// not cached.
+    sources: Option<XmpSources>,
+    /// What the catalog shows meanwhile.
+    shown: PhotoReview,
+}
+
+/// A review read after the catalog was sent.
+pub(in crate::ui::library) struct LateReview {
+    pub(in crate::ui::library) asset: LibraryAssetId,
+    /// What the catalog shows until then.
+    pub(in crate::ui::library) shown: PhotoReview,
+    pub(in crate::ui::library) review: PhotoReview,
+}
+
+/// What the scan thread's pass over unread XMP
+/// ([`DeferredFolderMetadata::read_xmp_reviews`]) hands the library.
+#[derive(Default)]
+pub(in crate::ui::library) struct LateReviews {
+    total: AtomicUsize,
+    read: AtomicUsize,
+    found: Mutex<Vec<LateReview>>,
+}
+
+impl LateReviews {
+    fn found(&self) -> MutexGuard<'_, Vec<LateReview>> {
+        // Every update leaves the list consistent, so a poisoned lock is usable.
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The reviews found since the last call.
+    pub(in crate::ui::library) fn take(&self) -> Vec<LateReview> {
+        std::mem::take(&mut *self.found())
+    }
+
+    /// The photos read, while some are left.
+    pub(in crate::ui::library) fn progress(&self) -> Option<ThumbnailProgress> {
+        let total = self.total.load(Ordering::Acquire);
+        let completed = self.read.load(Ordering::Acquire);
+        (completed < total).then_some(ThumbnailProgress {
+            stage: ThumbnailStage::Ratings,
+            completed,
+            total,
+            paused: false,
+        })
+    }
+}
+
 pub(in crate::ui::library) struct DeferredFolderMetadata {
     state: Mutex<DeferredState>,
     /// The platform's sidecar write count before the folder was listed: a
@@ -100,8 +165,8 @@ struct DeferredState {
     /// Photos whose display metadata is unread, with the stamp that validates
     /// a cache entry; photos without a stamp are read but never cached.
     pending: HashMap<LibraryAssetId, (CacheKey, Option<FileStamp>)>,
-    /// Media-library photos' sidecars and XMP reviews. Desktop reads them
-    /// directly and leaves this empty.
+    /// Media-library photos' sidecars and XMP reviews. A desktop folder leaves
+    /// this empty ([`DeferredFolderMetadata::read_sidecar`]).
     listed: HashMap<LibraryAssetId, ListedPhoto>,
     /// Sidecars and XMP reviews in `listed` left to the workers.
     unread: usize,
@@ -141,6 +206,134 @@ impl DeferredFolderMetadata {
         folder: FolderSlot,
     ) -> &mut FolderDisplayMetadataCache {
         &mut self.state_mut().caches[folder.0]
+    }
+
+    /// Reads the sidecar of `asset`, a desktop photo called `file_name` in
+    /// `folder`, for its review and edit state. What its XMP records comes
+    /// from the folder's cache; the photo is returned when that lacks it for
+    /// the `sources` the scan found, as an embedded packet takes opening it.
+    /// Until it is read, the photo has its review in `shown`, or else its
+    /// sidecar's.
+    pub(in crate::ui::library) fn read_sidecar(
+        &mut self,
+        asset: &mut LibraryAsset,
+        folder: FolderSlot,
+        file_name: &OsStr,
+        sources: impl FnOnce(XmpSidecarName) -> Option<XmpSources>,
+        shown: &HashMap<LibraryAssetId, PhotoReview>,
+    ) -> Option<UnreadXmp> {
+        let SidecarTarget::Desktop(photo) = &asset.locator else {
+            return None;
+        };
+        let mut unread = None;
+        let sidecar = load_sidecar_metadata_with(photo, |preferred| {
+            let sources = sources(preferred);
+            let cached =
+                sources.and_then(|sources| self.cache_mut(folder).xmp_review(file_name, &sources));
+            if cached.is_none() {
+                unread = Some(sources);
+            }
+            cached
+        });
+        match sidecar {
+            Ok(sidecar) => {
+                asset.metadata.review = sidecar.review;
+                asset.metadata.edited = sidecar.edited;
+            }
+            Err(error) => {
+                log::warn!("Could not read review for {}: {error}", asset.display_path);
+            }
+        }
+        let sources = unread?;
+        if let Some(review) = shown.get(&asset.id) {
+            asset.metadata.review = *review;
+        }
+        Some(UnreadXmp {
+            asset: asset.id.clone(),
+            photo: photo.clone(),
+            key: CacheKey {
+                folder,
+                file_name: file_name.to_owned(),
+            },
+            sources,
+            shown: asset.metadata.review,
+        })
+    }
+
+    /// Reads the reviews of `unread` and hands `late` those that differ from
+    /// what the catalog shows, calling `progressed` now and then. A pass of
+    /// its own finds them sooner than the thumbnail workers, which open the
+    /// photos too: it reads a few headers of each. What was read is kept for
+    /// the next scan, also when `is_cancelled` ends it early.
+    pub(in crate::ui::library) fn read_xmp_reviews(
+        &self,
+        unread: Vec<UnreadXmp>,
+        late: &LateReviews,
+        decode_gate: &RwLock<()>,
+        is_cancelled: impl Fn() -> bool,
+        progressed: impl Fn(),
+    ) {
+        if unread.is_empty() {
+            return;
+        }
+        late.total.store(unread.len(), Ordering::Release);
+        let mut last_progress = Instant::now();
+        let mut last_save = Instant::now();
+        for photo in unread {
+            if is_cancelled() {
+                break;
+            }
+            let mut recorded = None;
+            // The sidecar is read again, as a rating saved meanwhile counts
+            // instead of the XMP.
+            let sidecar = load_sidecar_metadata_with(&photo.photo, |preferred| {
+                let read = {
+                    // An interactive decode runs alone.
+                    let _decoding = decode_gate.read().unwrap_or_else(PoisonError::into_inner);
+                    calibraw_core::serialized_reads::run(|| {
+                        read_photo_xmp_review(photo.photo.path(), preferred)
+                    })
+                };
+                let review = read.review.clone();
+                recorded = Some((preferred, read));
+                Some(review)
+            });
+            if let (Some((preferred, read)), Some(sources)) = (recorded, photo.sources) {
+                // The settings may have changed since the scan.
+                if !read.incomplete && sources.preferred() == preferred {
+                    self.lock().caches[photo.key.folder.0].insert_xmp_review(
+                        &photo.key.file_name,
+                        sources,
+                        read.review,
+                    );
+                }
+            }
+            // The scan has logged a sidecar that cannot be read.
+            if let Some(review) = sidecar.ok().map(|sidecar| sidecar.review) {
+                if review != photo.shown {
+                    late.found().push(LateReview {
+                        asset: photo.asset,
+                        shown: photo.shown,
+                        review,
+                    });
+                }
+            }
+            late.read.fetch_add(1, Ordering::AcqRel);
+            if last_progress.elapsed() >= REVIEW_PROGRESS_INTERVAL {
+                progressed();
+                last_progress = Instant::now();
+            }
+            if last_save.elapsed() >= REVIEW_SAVE_INTERVAL {
+                self.save();
+                last_save = Instant::now();
+            }
+            if calibraw_core::serialized_reads::enabled() {
+                // The gate is not fair, and the thumbnail workers wait for it.
+                std::thread::sleep(SERIALIZED_READ_PAUSE);
+            }
+        }
+        self.save();
+        progressed();
     }
 
     /// Leaves the display metadata of `asset`, called `file_name` in

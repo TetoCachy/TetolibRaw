@@ -1335,6 +1335,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "Масштаб предварительного просмотра. При значении 100 % один пиксель фотографии соответствует одному пикселю экрана. Щёлкните значение для режимов «Вписать» и 100 % или нажмите {fit} и {native}. Дважды щёлкните фотографию, чтобы переключаться между режимами.",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "Масштаб предварительного просмотра. При значении 100 % один пиксель фотографии соответствует одному пикселю экрана. Коснитесь значения для режимов «Вписать» и 100 % или коснитесь фотографии дважды, чтобы переключаться между режимами.",
   "Previews {completed}/{total}": "Предварительный просмотр {completed}/{total}",
+  "Ratings {completed}/{total}": "Рейтинги {completed}/{total}",
   "Profile": "Профиль",
   "Profile mode": "Режим профиля",
   "Profile tone curve": "Тоновая кривая профиля",

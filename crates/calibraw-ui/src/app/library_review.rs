@@ -39,7 +39,7 @@ impl CalibRawApp {
                         snapshots: self.persistence.snapshots.stored().clone(),
                     }),
                     asset,
-                    change,
+                    change: change.settled_by(result),
                 });
             }
         }

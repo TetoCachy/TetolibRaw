@@ -1372,6 +1372,7 @@
   "Preview zoom. 100% shows one photo pixel per screen pixel. Click the value for Fit and 100%, or press {fit} and {native}. Double-click the photo to switch between them.": "預覽縮放。100% 表示一個照片像素對應一個螢幕像素。單擊數值可切换“適合”和 100%，或按 {fit} 和 {native}。雙擊照片也可在兩者之間切换。",
   "Preview zoom. 100% shows one photo pixel per screen pixel. Tap the value for Fit and 100%, or double-tap the photo to switch between them.": "預覽縮放。100% 表示一個照片像素對應一個螢幕像素。輕觸數值可切换“適合”和 100%，或雙擊照片在兩者之間切换。",
   "Previews {completed}/{total}": "預覽 {completed}/{total}",
+  "Ratings {completed}/{total}": "評分 {completed}/{total}",
   "Profile": "設定檔",
   "Profile mode": "設定檔模式",
   "Profile tone curve": "設定檔色調曲線",
