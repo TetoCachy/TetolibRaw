@@ -3478,7 +3478,13 @@ fn wait_for_library(
         || app
             .library
             .thumbnail_background_progress()
-            .is_some_and(|progress| progress.stage == crate::ui::library::ThumbnailStage::Previews)
+            .is_some_and(|progress| {
+                use crate::ui::library::ThumbnailStage;
+                matches!(
+                    progress.stage,
+                    ThumbnailStage::Ratings | ThumbnailStage::Previews
+                )
+            })
     {
         assert!(
             started.elapsed() < LIBRARY_TIMEOUT,

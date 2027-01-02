@@ -78,7 +78,8 @@ impl VirtualCopies {
     }
 }
 
-/// The XMP files a walk passed, with the versions its listings give.
+/// The XMP files a walk passed, with the versions its listings give, which
+/// Windows has without opening the files.
 #[derive(Default)]
 struct XmpFilesSeen {
     versions: HashMap<PathBuf, FileStamp>,
@@ -202,7 +203,8 @@ pub(in crate::ui::library) fn scan_folder_tree(
 /// The photos of `folder` and, with `include_subfolders`, of every folder
 /// below it, newest first up to the library limit. Symbolic links to folders
 /// are not followed, so a walk cannot loop. A photo whose XMP is still to be
-/// read keeps its review in `shown` until then.
+/// read keeps its review in `shown` until then
+/// ([`DeferredFolderMetadata::read_sidecar`]).
 pub(in crate::ui::library) fn scan_folder(
     folder: &Path,
     include_subfolders: bool,

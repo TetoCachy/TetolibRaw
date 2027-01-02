@@ -34,9 +34,22 @@ pub(crate) struct ReviewWriter {
     worker: Option<(mpsc::Sender<ReviewSave>, mpsc::Receiver<ReviewSaved>)>,
     /// Saves sent and not yet reported, per photo.
     pending: HashMap<LibraryAssetId, usize>,
+    /// Photos whose saves were reported since the library was last scanned.
+    settled: HashSet<LibraryAssetId>,
 }
 
 impl ReviewWriter {
+    /// Forgets the saves so far, which the scan that starts now will read.
+    pub(super) fn forget_settled(&mut self) {
+        self.settled.clear();
+    }
+
+    /// Whether a review of the photo was saved, or is being saved, since the
+    /// library was last scanned.
+    pub(super) fn saved_since_scan(&self, asset_id: &LibraryAssetId) -> bool {
+        self.pending.contains_key(asset_id) || self.settled.contains(asset_id)
+    }
+
     /// The worker's request channel, starting the worker on first use.
     fn sender(
         &mut self,
@@ -256,6 +269,7 @@ impl LibraryState {
             }
             _ => {
                 self.reviews.pending.remove(&saved.asset_id);
+                self.reviews.settled.insert(saved.asset_id.clone());
                 true
             }
         };

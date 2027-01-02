@@ -50,7 +50,8 @@ impl ReviewChange {
 
     /// The change to save for a photo that shows `result` of it: a toggle
     /// becomes the flag shown, as the photo may have another one than the
-    /// library has read.
+    /// library has read. A step is saved as it is, so that it raises or lowers
+    /// the rating the photo has.
     pub(crate) fn settled_by(self, result: Option<PhotoReview>) -> Self {
         match (self, result) {
             (Self::TogglePick, Some(review)) => Self::Flag(review.flag),

@@ -22,6 +22,11 @@ impl CalibRawApp {
             result = if current {
                 self.develop.review = change.apply(self.develop.review);
                 Some(self.develop.review)
+            } else if matches!(change, ReviewChange::StepRating(_))
+                && self.library.review_unread(&asset.id)
+            {
+                // The step starts from the rating the saver reads.
+                None
             } else {
                 self.library
                     .review_of(&asset.id)

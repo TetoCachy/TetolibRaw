@@ -31,6 +31,7 @@ impl LibraryState {
         self.request_sender = Some(request_sender);
         self.thumbnail_progress = ThumbnailBackgroundProgress::default();
         self.late_reviews = Arc::default();
+        self.reviews.forget_settled();
         self.developed.cancel();
         let renders_saved_edits = self.renders_saved_edits();
         for entry in &mut self.entries {
@@ -80,6 +81,7 @@ impl LibraryState {
             let shown_reviews = self
                 .entries
                 .iter()
+                .filter(|entry| !entry.asset.metadata.review_unread)
                 .map(|entry| (entry.asset.id.clone(), entry.review()))
                 .collect();
             std::thread::Builder::new()
@@ -645,10 +647,8 @@ impl LibraryState {
         // They are of the catalog, which may not have arrived yet.
         if !self.scanning {
             for late in self.late_reviews.take() {
-                // A rating given since the catalog was sent stays.
-                if self.review_of(&late.asset) == Some(late.shown)
-                    && !self.review_save_pending(&late.asset)
-                {
+                // One saved meanwhile may be newer than what was read.
+                if !self.reviews.saved_since_scan(&late.asset) {
                     review_sort_changed |= self.show_review(&late.asset, late.review);
                 }
             }

@@ -401,6 +401,9 @@ impl From<&SidecarTarget> for LibraryAssetId {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LibraryAssetMetadata {
     pub(crate) review: crate::sidecar::PhotoReview,
+    /// Whether the photo's XMP is still to be read, so that it may have another
+    /// review than the one it shows.
+    review_unread: bool,
     /// Whether the saved edits differ from the photo's start
     /// ([`crate::sidecar::EditFingerprint`]).
     pub(crate) edited: bool,
@@ -454,6 +457,7 @@ impl LibraryAsset {
             locator,
             metadata: LibraryAssetMetadata {
                 review: crate::sidecar::PhotoReview::default(),
+                review_unread: false,
                 edited: false,
                 bytes,
                 dimensions_hint,
@@ -482,6 +486,7 @@ impl LibraryAsset {
             locator,
             metadata: LibraryAssetMetadata {
                 review: crate::sidecar::PhotoReview::default(),
+                review_unread: false,
                 edited: false,
                 bytes: document.bytes,
                 dimensions_hint: None,

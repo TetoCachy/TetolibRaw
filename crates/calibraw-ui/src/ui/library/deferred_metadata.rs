@@ -20,14 +20,12 @@ use std::ffi::OsStr;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{MutexGuard, PoisonError};
 
-/// Entries recorded since the folder caches were last written; bounds the work
-/// lost when the app closes during indexing.
-const SAVE_INTERVAL: usize = 32;
+/// How often the folder caches, which are written whole, are written while
+/// entries arrive; bounds the work lost when the app closes during indexing.
+const SAVE_INTERVAL: Duration = Duration::from_secs(5);
 /// How often the library shows what the pass over unread XMP found.
 const REVIEW_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
-/// How often that pass writes the folder caches, which are written whole.
-const REVIEW_SAVE_INTERVAL: Duration = Duration::from_secs(5);
-/// Lets another thread take the serialized-read gate between two reads.
+/// Lets another thread take the serialized-read gate, which is not fair.
 const SERIALIZED_READ_PAUSE: Duration = Duration::from_millis(1);
 
 /// What the folder listing and its cache say about a photo's sidecar.
@@ -115,8 +113,6 @@ pub(in crate::ui::library) struct UnreadXmp {
 /// A review read after the catalog was sent.
 pub(in crate::ui::library) struct LateReview {
     pub(in crate::ui::library) asset: LibraryAssetId,
-    /// What the catalog shows until then.
-    pub(in crate::ui::library) shown: PhotoReview,
     pub(in crate::ui::library) review: PhotoReview,
 }
 
@@ -168,9 +164,10 @@ struct DeferredState {
     /// Media-library photos' sidecars and XMP reviews. A desktop folder leaves
     /// this empty ([`DeferredFolderMetadata::read_sidecar`]).
     listed: HashMap<LibraryAssetId, ListedPhoto>,
-    /// Sidecars and XMP reviews in `listed` left to the workers.
+    /// Sidecars and XMP reviews in `listed` left to the workers, or those left
+    /// to [`DeferredFolderMetadata::read_xmp_reviews`].
     unread: usize,
-    unsaved: usize,
+    last_save: Instant,
 }
 
 impl DeferredFolderMetadata {
@@ -184,7 +181,7 @@ impl DeferredFolderMetadata {
                 pending: HashMap::new(),
                 listed: HashMap::new(),
                 unread: 0,
-                unsaved: 0,
+                last_save: Instant::now(),
             }),
             sidecar_writes_before_listing,
         }
@@ -212,8 +209,8 @@ impl DeferredFolderMetadata {
     /// `folder`, for its review and edit state. What its XMP records comes
     /// from the folder's cache; the photo is returned when that lacks it for
     /// the `sources` the scan found, as an embedded packet takes opening it.
-    /// Until it is read, the photo has its review in `shown`, or else its
-    /// sidecar's.
+    /// Until it is read, the photo has its review in `shown`, or is marked
+    /// [`LibraryAssetMetadata::review_unread`].
     pub(in crate::ui::library) fn read_sidecar(
         &mut self,
         asset: &mut LibraryAsset,
@@ -245,8 +242,9 @@ impl DeferredFolderMetadata {
             }
         }
         let sources = unread?;
-        if let Some(review) = shown.get(&asset.id) {
-            asset.metadata.review = *review;
+        match shown.get(&asset.id) {
+            Some(review) => asset.metadata.review = *review,
+            None => asset.metadata.review_unread = true,
         }
         Some(UnreadXmp {
             asset: asset.id.clone(),
@@ -260,11 +258,9 @@ impl DeferredFolderMetadata {
         })
     }
 
-    /// Reads the reviews of `unread` and hands `late` those that differ from
-    /// what the catalog shows, calling `progressed` now and then. A pass of
-    /// its own finds them sooner than the thumbnail workers, which open the
-    /// photos too: it reads a few headers of each. What was read is kept for
-    /// the next scan, also when `is_cancelled` ends it early.
+    /// Reads the reviews of `unread` into `late`, calling `progressed` now and
+    /// then. A pass of its own finds them sooner than the thumbnail workers,
+    /// which open the photos too: it reads a few headers of each.
     pub(in crate::ui::library) fn read_xmp_reviews(
         &self,
         unread: Vec<UnreadXmp>,
@@ -276,9 +272,9 @@ impl DeferredFolderMetadata {
         if unread.is_empty() {
             return;
         }
+        self.lock().unread += unread.len();
         late.total.store(unread.len(), Ordering::Release);
         let mut last_progress = Instant::now();
-        let mut last_save = Instant::now();
         for photo in unread {
             if is_cancelled() {
                 break;
@@ -298,41 +294,35 @@ impl DeferredFolderMetadata {
                 recorded = Some((preferred, read));
                 Some(review)
             });
-            if let (Some((preferred, read)), Some(sources)) = (recorded, photo.sources) {
-                // The settings may have changed since the scan.
-                if !read.incomplete && sources.preferred() == preferred {
-                    self.lock().caches[photo.key.folder.0].insert_xmp_review(
-                        &photo.key.file_name,
-                        sources,
-                        read.review,
-                    );
+            {
+                let mut state = self.lock();
+                if let (Some((preferred, read)), Some(sources)) = (recorded, photo.sources) {
+                    // The settings may have changed since the scan.
+                    if !read.incomplete && sources.preferred() == preferred {
+                        state.caches[photo.key.folder.0].insert_xmp_review(
+                            &photo.key.file_name,
+                            sources,
+                            read.review,
+                        );
+                    }
                 }
+                state.unread -= 1;
+                state.save_when_due();
             }
-            // The scan has logged a sidecar that cannot be read.
-            if let Some(review) = sidecar.ok().map(|sidecar| sidecar.review) {
-                if review != photo.shown {
-                    late.found().push(LateReview {
-                        asset: photo.asset,
-                        shown: photo.shown,
-                        review,
-                    });
-                }
-            }
+            late.found().push(LateReview {
+                asset: photo.asset,
+                // The scan has logged a sidecar that cannot be read.
+                review: sidecar.map_or(photo.shown, |sidecar| sidecar.review),
+            });
             late.read.fetch_add(1, Ordering::AcqRel);
             if last_progress.elapsed() >= REVIEW_PROGRESS_INTERVAL {
                 progressed();
+                if calibraw_core::serialized_reads::enabled() {
+                    std::thread::sleep(SERIALIZED_READ_PAUSE);
+                }
                 last_progress = Instant::now();
             }
-            if last_save.elapsed() >= REVIEW_SAVE_INTERVAL {
-                self.save();
-                last_save = Instant::now();
-            }
-            if calibraw_core::serialized_reads::enabled() {
-                // The gate is not fair, and the thumbnail workers wait for it.
-                std::thread::sleep(SERIALIZED_READ_PAUSE);
-            }
         }
-        self.save();
         progressed();
     }
 
@@ -405,7 +395,6 @@ impl DeferredFolderMetadata {
         };
         if let (Some(stamp), Some(metadata)) = (stamp, &metadata) {
             state.caches[key.folder.0].insert(&key.file_name, stamp, metadata.clone());
-            state.unsaved += 1;
         }
         state.save_when_due();
         metadata
@@ -464,7 +453,6 @@ impl DeferredFolderMetadata {
         );
         photo.sidecar = PhotoSidecar::Summarized(summary);
         state.unread -= 1;
-        state.unsaved += 1;
         state.save_when_due();
     }
 
@@ -486,7 +474,6 @@ impl DeferredFolderMetadata {
         );
         photo.xmp = PhotoXmp::Read(review);
         state.unread -= 1;
-        state.unsaved += 1;
         state.save_when_due();
     }
 
@@ -499,7 +486,7 @@ impl DeferredFolderMetadata {
 impl DeferredState {
     fn save_when_due(&mut self) {
         let complete = self.pending.is_empty() && self.unread == 0;
-        if complete || self.unsaved >= SAVE_INTERVAL {
+        if complete || self.last_save.elapsed() >= SAVE_INTERVAL {
             self.save();
         }
     }
@@ -511,7 +498,7 @@ impl DeferredState {
                 log::warn!("{error}");
             }
         }
-        self.unsaved = 0;
+        self.last_save = Instant::now();
     }
 }
 

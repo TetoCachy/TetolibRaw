@@ -45,11 +45,18 @@ impl LibraryPhotoFilter {
         self.possibly_soft
     }
 
+    /// A photo whose rating is still to be read matches no choice of ratings,
+    /// flags or labels, so that no action meant for unrated photos reaches it.
     pub(super) fn matches(
         &self,
         photo: &LibraryAssetMetadata,
         focus: Option<FocusVerdict>,
     ) -> bool {
+        let by_review =
+            any_selected(&self.ratings) || any_selected(&self.flags) || any_selected(&self.labels);
+        if by_review && photo.review_unread {
+            return false;
+        }
         let flag = match photo.review.flag {
             PhotoFlag::Picked => 0,
             PhotoFlag::Unflagged => 1,

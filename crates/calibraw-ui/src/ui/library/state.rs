@@ -593,6 +593,13 @@ impl LibraryState {
         Some(self.entries[index].review())
     }
 
+    /// Whether the photo's rating is still to be read.
+    pub(crate) fn review_unread(&self, asset_id: &LibraryAssetId) -> bool {
+        self.entry_indices
+            .get(asset_id)
+            .is_some_and(|index| self.entries[*index].asset.metadata.review_unread)
+    }
+
     /// Shows `review` for the photo; returns whether that changed the order
     /// the grid sorts by.
     pub(super) fn show_review(
@@ -606,6 +613,7 @@ impl LibraryState {
         let metadata = &mut self.entries[index].asset.metadata;
         let changed = metadata.review != review;
         metadata.review = review;
+        metadata.review_unread = false;
         changed && self.sorts_by_review()
     }
 
