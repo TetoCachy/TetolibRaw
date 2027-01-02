@@ -394,6 +394,9 @@ impl Sidebar {
                                 look,
                                 enabled.then_some(egui::Sense::click()),
                             );
+                            if control == QuickControl::RefinementMode {
+                                anchors::mark(ui, Anchor::RefineMode, slot);
+                            }
                             if response.clicked() {
                                 let mode = if erasing {
                                     BrushMode::Paint
@@ -427,6 +430,9 @@ impl Sidebar {
                                 look,
                                 enabled.then_some(egui::Sense::click_and_drag()),
                             );
+                            if value.has_ring() {
+                                anchors::mark(ui, Anchor::BrushValues, slot);
+                            }
                             if response.clicked() {
                                 open = (open != Some(value)).then_some(value);
                             }

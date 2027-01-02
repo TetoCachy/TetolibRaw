@@ -981,7 +981,7 @@ impl Sidebar {
             }
             ui.add_space(moduwu_design::SPACE_XS);
         } else if people.people.len() > 1 {
-            ui.horizontal_wrapped(|ui| {
+            let chips = ui.horizontal_wrapped(|ui| {
                 for (index, person) in people.people.iter().enumerate() {
                     let selected = people.selected.contains(&index);
                     let response = person_chip(ui, person, selected, index);
@@ -993,6 +993,7 @@ impl Sidebar {
                     }
                 }
             });
+            anchors::mark(ui, Anchor::PeopleChips, chips.response.rect);
             ui.add_space(moduwu_design::SPACE_XS);
         }
         // Where the entire person is all a device can select, there is
@@ -1005,6 +1006,7 @@ impl Sidebar {
                 .shown
                 .as_ref()
                 .is_none_or(|shown| !entire_only(shown));
+        let parts_top = ui.cursor().top();
         for part in PersonPart::ALL.into_iter().filter(|_| choosable) {
             let mut selected = people.parts.contains(&part);
             // A selected part stays enabled so it can be removed.
@@ -1021,6 +1023,11 @@ impl Sidebar {
             if changed {
                 edits.push(MaskPropertyAction::TogglePersonPart(part));
             }
+        }
+        // Without people yet, the tutorial about them waits.
+        if choosable && !people.people.is_empty() {
+            // A phone's sheet is lower than all parts.
+            anchors::mark_start(ui, Anchor::PeopleParts, parts_top);
         }
         if people.parts.len() > 1
             && moduwu_design::secondary_button(ui, tr("Separate masks"))
@@ -1084,12 +1091,11 @@ impl Sidebar {
     fn subject_refinement_controls(ui: &mut Ui, edits: &mut PropertyEdits, areas: &[RefineRow]) {
         let active = edits.controls.refinement_active;
         let toggle_label = if active { tr("Done") } else { tr("Refine") };
-        if moduwu_design::toggle_button(ui, toggle_label, active)
-            .on_hover_text(tr(
-                "Fine-tune the shared Subject / Background boundary with a brush.",
-            ))
-            .clicked()
-        {
+        let toggle = moduwu_design::toggle_button(ui, toggle_label, active).on_hover_text(tr(
+            "Fine-tune the shared Subject / Background boundary with a brush.",
+        ));
+        anchors::mark(ui, Anchor::RefineButton, toggle.rect);
+        if toggle.clicked() {
             edits.controls.refinement_active = !active;
             edits.push(MaskPropertyAction::SetRefinementActive(!active));
         }
@@ -1101,14 +1107,18 @@ impl Sidebar {
             super::super::adjustment_cards::CardState::untracked(edits.controls.refinement_enabled);
         let action = Self::adjustment_card(ui, "Subject refinement", true, false, state, |ui| {
             let tool = edits.controls.refine_tool;
+            let tools_top = ui.cursor().top();
             if let Some(picked) = area_tool_picker(ui, crate::app::AreaOwner::Refine.tools(), tool)
             {
                 edits.controls.refine_tool = picked;
                 edits.push(MaskPropertyAction::SetRefineTool(picked));
             }
+            anchors::mark_block(ui, Anchor::RefineTools, tools_top);
             ui.add_space(moduwu_design::SPACE_SM);
             if edits.in_panel(QuickControl::RefinementMode) {
+                let mode_top = ui.cursor().top();
                 Self::brush_mode_selector(ui, edits, tr("Add subject"), tr("Subtract subject"));
+                anchors::mark_block(ui, Anchor::RefineMode, mode_top);
             }
             // Size sets the brush and the object prompt; feather and flow
             // only the brush.

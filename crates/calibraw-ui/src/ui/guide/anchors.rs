@@ -21,6 +21,30 @@ pub(crate) enum Anchor {
     /// The menu that opens Quick preview where the header has no room for its
     /// button.
     LibraryQuickPreviewMenu,
+    /// The photo in Quick preview, marked while all of it shows and once it
+    /// has been read.
+    QuickPreviewPhoto,
+    /// The button that shows or hides the focus in Quick preview.
+    QuickPreviewFocus,
+    /// The button that opens the next photo in Quick preview.
+    QuickPreviewNext,
+    /// Sort & filter, one of the things [`Self::LibraryFind`] covers.
+    LibraryFilter,
+    /// The selection bar's Batch edit and Merge, where it has room for both.
+    SelectionActions,
+    /// The bar's More, if its menu has presets to apply.
+    SelectionPresets,
+    /// The bar's More, where the bar has no room for both buttons.
+    SelectionMore,
+    /// The bar's Select by list.
+    SelectByList,
+    /// Quick preview's rating, flag and label.
+    QuickPreviewRating,
+    /// The focus point at 100% in a corner of Quick preview.
+    QuickPreviewInset,
+    /// The photo's number and name in Quick preview, and between them how it
+    /// compares with its burst.
+    QuickPreviewTitle,
     /// The top bar's Library and Develop switch.
     AppTabs,
     /// The photo on the Develop canvas.
@@ -52,9 +76,30 @@ pub(crate) enum Anchor {
     MaskMenu,
     /// The selected mask's controls.
     MaskAdjustments,
+    /// Refine on a Subject or Background mask, which reads Done while
+    /// refining.
+    RefineButton,
+    /// The tools Refine picks an area with.
+    RefineTools,
+    /// Whether Refine adds or subtracts: the panel's choice, or the button
+    /// over the photo.
+    RefineMode,
+    /// The buttons over the photo that set the brush's size and feather.
+    BrushValues,
+    /// The faces of the people found, where there are several.
+    PeopleChips,
+    /// The parts of a person a People mask can select, once people are found.
+    PeopleParts,
     /// Remove, Clone and Heal.
     RetouchTools,
     RetouchBrush,
+    /// Where Clone and Heal copy from.
+    RetouchSource,
+    /// The edit history's steps, newest first, once there is one to go back
+    /// to.
+    HistorySteps,
+    /// The snapshots and the button that makes one.
+    Snapshots,
     ExportFile,
     /// Watermark, Frame and Carousel.
     ExportExtras,
@@ -65,10 +110,13 @@ pub(crate) enum Anchor {
 impl Anchor {
     const COUNT: usize = Self::ExportAction as usize + 1;
 
-    const fn bit(self) -> u32 {
+    const fn bit(self) -> u64 {
         1 << self as u32
     }
 }
+
+// Each anchor has a bit of its own.
+const _: () = assert!(Anchor::COUNT <= u64::BITS as usize);
 
 /// A mark: the rect drawn, the clip it was drawn in and the pass it was
 /// drawn in.
@@ -79,12 +127,22 @@ struct Marked {
     pass: u64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct Registry {
     marking: bool,
     /// The anchors the shown tutorial page points at, as [`Anchor::bit`]s.
-    wanted: u32,
+    wanted: u64,
     marks: [Option<Marked>; Anchor::COUNT],
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            marking: false,
+            wanted: 0,
+            marks: [None; Anchor::COUNT],
+        }
+    }
 }
 
 fn registry_id() -> egui::Id {
@@ -130,6 +188,20 @@ pub(crate) fn mark(ui: &Ui, anchor: Anchor, rect: Rect) {
 /// Marks what `ui` drew since its cursor was at `top`, across its width.
 pub(crate) fn mark_block(ui: &Ui, anchor: Anchor, top: f32) {
     let bottom = ui.min_rect().bottom().max(top);
+    mark(
+        ui,
+        anchor,
+        Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=bottom),
+    );
+}
+
+/// Marks what `ui` drew since its cursor was at `top`, as [`mark_block`]
+/// does, but of a block higher than the panel only a start that fits: [`mark`]
+/// leaves a higher one where it is while any of it shows. It keeps some room
+/// to spare, as egui scrolls a little too far.
+pub(crate) fn mark_start(ui: &Ui, anchor: Anchor, top: f32) {
+    let room = ui.clip_rect().height() * 0.75;
+    let bottom = ui.min_rect().bottom().min(top + room).max(top);
     mark(
         ui,
         anchor,

@@ -3,6 +3,7 @@ use crate::export_folders::PublishedExportLocation;
 use crate::i18n::{tr, tr_fmt};
 use crate::photo_label::photo_name;
 use crate::pipeline::{FilmSource, FilmStock};
+use crate::ui::guide::{anchors, Anchor};
 use egui_phosphor::bold;
 use moduwu_design::{ButtonKind, Icon, MenuItem};
 
@@ -1066,6 +1067,8 @@ pub(super) fn show_library_selection_action_bar(
                         BarLayout::Icons { inline } => &shown[..inline],
                     };
                     let labeled = layout == BarLayout::Labeled;
+                    let together = [BarAction::BatchEdit, BarAction::Merge];
+                    let inline_together = together.iter().all(|action| inline.contains(action));
 
                     ui.horizontal(|ui| {
                         ui.strong(count_label).on_hover_text(if count == 1 {
@@ -1080,13 +1083,14 @@ pub(super) fn show_library_selection_action_bar(
                             tr("Select all"),
                         )
                         .clicked();
-                        select_by_list = moduwu_design::ghost_icon_button(
+                        let by_list = moduwu_design::ghost_icon_button(
                             ui,
                             egui_phosphor::bold::LIST_MAGNIFYING_GLASS,
                             moduwu_design::toolbar_icon_size(),
                             tr("Select by list"),
-                        )
-                        .clicked();
+                        );
+                        anchors::mark(ui, Anchor::SelectByList, by_list.rect);
+                        select_by_list = by_list.clicked();
                         if !phone {
                             ui.add(egui::Separator::default().spacing(BAR_SEPARATOR_SPACING));
                             let review = ui
@@ -1110,6 +1114,9 @@ pub(super) fn show_library_selection_action_bar(
                                 action_enabled,
                                 labeled,
                             );
+                            if inline_together && together.contains(bar_action) {
+                                anchors::mark(ui, Anchor::SelectionActions, button.rect);
+                            }
                             if let Some(action) = bar_action.action(&button, &selected) {
                                 *library_action = Some(action);
                             }
@@ -1125,6 +1132,12 @@ pub(super) fn show_library_selection_action_bar(
                                 }
                             })
                             .inner;
+                        if !inline_together {
+                            anchors::mark(ui, Anchor::SelectionMore, more.rect);
+                        }
+                        if !app.presets.all().is_empty() {
+                            anchors::mark(ui, Anchor::SelectionPresets, more.rect);
+                        }
                         let chosen = moduwu_design::dropdown_menu(&more, |ui| {
                             photo_actions_menu(ui, app, &selected, None)
                         });

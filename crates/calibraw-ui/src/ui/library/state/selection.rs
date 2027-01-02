@@ -161,7 +161,7 @@ impl LibraryState {
     }
 
     /// Selects every photo the grid shows.
-    pub(in crate::ui::library) fn select_all(&mut self) {
+    pub(crate) fn select_all(&mut self) {
         self.select_entries(&self.visible_entry_indices());
     }
 
@@ -264,7 +264,7 @@ impl LibraryState {
     }
 
     /// Makes `asset_id` the active photo with the keyboard.
-    pub(in crate::ui::library) fn activate_id(&mut self, asset_id: LibraryAssetId) {
+    pub(crate) fn activate_id(&mut self, asset_id: LibraryAssetId) {
         self.selection.active = Some(asset_id);
         self.selection.reveal_active = true;
         self.selection.keyboard_used = true;

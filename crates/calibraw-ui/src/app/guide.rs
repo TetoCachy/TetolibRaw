@@ -6,6 +6,13 @@
 //! opens over it stacks above it, and the tutorial waits under it on its
 //! page; it closes when its screen goes.
 //!
+//! A screen can have a follow-up besides its own tutorial, about what shows
+//! on it, such as a People mask. It waits for a screen that has shown no
+//! tutorial since it opened, so it never comes right after another. A
+//! screen's own may, where the user opened what it is about, such as Refine
+//! or a first mask; only the selected mask's waits too once Refine's has
+//! shown.
+//!
 //! A picker's slides show over it the first time it opens, and again from its
 //! info button, on platforms that have them.
 
@@ -22,9 +29,10 @@ use std::collections::BTreeSet;
 /// so a tutorial waits for a screen still opening and skips one passed
 /// through.
 const SETTLE_SECONDS: f64 = 0.5;
-/// How long the selected mask's tutorial waits after the last press, in
-/// seconds, so it does not open between the strokes of a mask being drawn.
-const MASK_EDIT_SETTLE_SECONDS: f64 = 2.5;
+/// How long a tutorial waits after the last input where the user may be in the
+/// middle of something, in seconds, so it does not open between two strokes or
+/// two photos picked.
+const PAUSE_SECONDS: f64 = 2.5;
 /// Windows narrower than this, in points, get one spot to a tutorial's
 /// page, as phones do.
 const NARROW_WIDTH: f32 = 600.0;
@@ -44,6 +52,8 @@ pub(crate) struct GuidePreferences {
 pub(crate) struct GuideState {
     stage: Stage,
     popup: PopupState,
+    /// The screen that showed a tutorial or slides since it opened.
+    shown_on: Option<(AppTab, SidebarTab)>,
 }
 
 impl GuideState {
@@ -174,9 +184,7 @@ impl CalibRawApp {
         let marking = match self.ui.guide.stage {
             Stage::Shown(_) | Stage::Requested { .. } => true,
             Stage::Slides(_) => false,
-            Stage::Idle | Stage::Settling { .. } => self
-                .screen_tour()
-                .is_some_and(|tour| self.offers_tour(tour)),
+            Stage::Idle | Stage::Settling { .. } => self.due_tours().next().is_some(),
         };
         let wanted = tour
             .filter(|tour| !tour.closing)
@@ -202,9 +210,14 @@ impl CalibRawApp {
             || crate::ui::photo_flight::arriving(ctx);
         self.follow_screen(ctx);
         self.open_slides(ctx);
+        let screen = Some((self.ui.active_tab, self.ui.sidebar_tab));
+        if self.ui.guide.shown_on != screen {
+            self.ui.guide.shown_on = None;
+        }
         if !self.ui.guide.tour_open() {
             self.ui.guide.stage = self.next_stage(ctx, in_front);
             if self.ui.guide.tour_open() {
+                self.ui.guide.shown_on = screen;
                 self.ui.guide.popup.clear();
                 ctx.request_repaint();
             }
@@ -215,22 +228,113 @@ impl CalibRawApp {
         popup::show(ctx, &mut self.ui.guide.popup, allowed);
     }
 
-    /// The tutorial of the screen shown, if it has one.
+    /// The screen's own tutorial, if it has one.
     fn screen_tour(&self) -> Option<Tour> {
         match self.ui.active_tab {
+            AppTab::Library if self.library.quick_preview_open() => Some(Tour::QuickPreview),
             AppTab::Library => Some(Tour::Library),
             AppTab::Develop => match self.ui.sidebar_tab {
                 SidebarTab::Adjustments => Some(Tour::Edit),
                 SidebarTab::Presets => Some(Tour::Presets),
                 SidebarTab::Crop => Some(Tour::Crop),
                 SidebarTab::Masks if self.masks.stack.masks.is_empty() => Some(Tour::Masks),
+                SidebarTab::Masks if self.masks.subject_refinement_active => Some(Tour::Refine),
                 SidebarTab::Masks => Some(Tour::MaskEdit),
                 SidebarTab::Inpainting => Some(Tour::Retouch),
                 SidebarTab::Export => Some(Tour::Export),
-                SidebarTab::Info | SidebarTab::History => None,
+                // Docked, it shows in the left panel, beside a screen of its own.
+                SidebarTab::History => Some(Tour::History),
+                SidebarTab::Info => None,
             },
             AppTab::Settings => None,
         }
+    }
+
+    /// The tutorials about what shows on the screen besides its own, first
+    /// choice first.
+    fn follow_ups(&self) -> impl Iterator<Item = Tour> {
+        let library = self.ui.active_tab == AppTab::Library && !self.library.quick_preview_open();
+        // A running merge or file action turns the selection's buttons off.
+        let selection = library
+            && self.library.selected_count() >= 2
+            && !self.library.local_mutation_in_progress();
+        let focus_crops = library && self.library.view().focus_crops;
+        // Who picked Manual or placed a source knows how.
+        let source = self.retouch_paints() && self.inpaint.source_mode == RetouchSourceMode::Auto;
+        let develop = self.ui.active_tab == AppTab::Develop;
+        let masks = develop && self.ui.sidebar_tab == SidebarTab::Masks;
+        let history = develop
+            && self.develop_ui.side_panel_open
+            && self.develop_ui.side_panel_tab == SidePanelTab::History;
+        [
+            selection.then_some(Tour::Selection),
+            focus_crops.then_some(Tour::FocusCrops),
+            source.then_some(Tour::RetouchSource),
+            self.feathered_brush_painted().then_some(Tour::Brush),
+            masks.then(|| self.ai_mask_tour()).flatten(),
+            history.then_some(Tour::History),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// The tutorial about the selected AI mask, once it is made.
+    fn ai_mask_tour(&self) -> Option<Tour> {
+        let mask = self.masks.stack.selected_mask()?;
+        let component = self.masks.stack.selected_component()?;
+        if !component.geometry.is_initialized() {
+            return None;
+        }
+        match component.kind {
+            // Not for who has refined.
+            MaskKind::Subject | MaskKind::Background => {
+                let refined = !self.masks.stack.subject_refinement.is_empty();
+                (!refined && !self.tour_seen(Tour::Refine)).then_some(Tour::SubjectMask)
+            }
+            MaskKind::Person => Some(Tour::PeopleMask),
+            // Who has added a component knows how, and the People tutorial has
+            // said it.
+            MaskKind::Sky | MaskKind::Object => {
+                let fixed = mask.components.len() > 1;
+                (!fixed && !self.tour_seen(Tour::PeopleMask)).then_some(Tour::AiMaskFix)
+            }
+            _ => None,
+        }
+    }
+
+    /// The tutorials the screen starts by itself, first choice first: its own
+    /// the first time, or else its follow-ups, unless the screen has shown one
+    /// since it opened.
+    fn due_tours(&self) -> impl Iterator<Item = Tour> + '_ {
+        let own = self.screen_tour();
+        let shown = self.ui.guide.shown_on.is_some();
+        let own_due = own.filter(|&own| self.offers_tour(own));
+        // Refine's Done leads back to the selected mask, whose own would come
+        // right after Refine's.
+        let after_refine = own == Some(Tour::MaskEdit) && shown && self.tour_seen(Tour::Refine);
+        let follow_ups = own.is_some() && own_due.is_none() && !shown;
+        own_due
+            .filter(|_| !after_refine)
+            .into_iter()
+            .chain(
+                self.follow_ups().filter(move |&tour| {
+                    follow_ups && (tour != Tour::History || self.photo_unused())
+                }),
+            )
+            .filter(|&tour| self.offers_tour(tour))
+    }
+
+    /// Whether a click on the photo does nothing special and no hovered choice
+    /// is previewed on it. History shows beside every tool, and its tutorial
+    /// waits for such a moment.
+    fn photo_unused(&self) -> bool {
+        matches!(
+            self.ui.sidebar_tab,
+            SidebarTab::Adjustments | SidebarTab::Presets | SidebarTab::Export
+        ) && self.develop_ui.area_picker.is_none()
+            && !self.develop_ui.point_color.picker_active
+            && self.previewed_preset().is_none()
+            && self.luts.hover.shown().is_none()
     }
 
     /// Whether the screen shows what its tutorial is about: Develop's photo
@@ -250,8 +354,11 @@ impl CalibRawApp {
     }
 
     fn offers_tour(&self, tour: Tour) -> bool {
-        let guide = &self.preferences.guide;
-        guide.tutorials_enabled && !guide.seen.contains(tour.key())
+        self.preferences.guide.tutorials_enabled && !self.tour_seen(tour)
+    }
+
+    fn tour_seen(&self, tour: Tour) -> bool {
+        self.preferences.guide.seen.contains(tour.key())
     }
 
     /// What a tutorial's wording depends on, this frame.
@@ -269,25 +376,49 @@ impl CalibRawApp {
     }
 
     /// The user is not in the middle of something: no task, menu or popup,
-    /// no press, no typing.
+    /// no press of the pointer or of a key that moves, opens or closes, no
+    /// typing, and nothing typed, scrolled or zoomed this frame.
     fn user_idle(&self, ctx: &egui::Context) -> bool {
+        // egui names a key by what it types, so one pressed with Shift and let
+        // go without it counts as held on: only keys Shift does not rename.
+        const KEYS: [egui::Key; 11] = [
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::ArrowDown,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::Space,
+            egui::Key::Enter,
+            egui::Key::Escape,
+        ];
         !self.android_foreground_task_active()
             && !egui::Popup::is_any_open(ctx)
             && !moduwu_design::menu_sheet_open(ctx)
             && !ctx.egui_wants_keyboard_input()
-            && !ctx.input(|input| input.pointer.any_down() || input.any_touches())
+            && !ctx.input(|input| {
+                input.pointer.any_down()
+                    || input.any_touches()
+                    || KEYS.into_iter().any(|key| input.key_down(key))
+                    || input.events.iter().any(|event| {
+                        use egui::Event::{Key, MouseWheel, Zoom};
+                        matches!(event, Key { .. } | MouseWheel { .. } | Zoom(_))
+                    })
+            })
     }
 
     /// What a tutorial not shown yet does this frame. One asked for starts at
-    /// once; the screen's own starts once the screen has settled with nothing
+    /// once; the one due starts once the screen has settled with nothing
     /// `in_front` of it. Either opens on its first page that shows.
     fn next_stage(&self, ctx: &egui::Context, in_front: bool) -> Stage {
-        let Some(tour) = self.screen_tour().filter(|_| self.screen_ready()) else {
+        let Some(own) = self.screen_tour().filter(|_| self.screen_ready()) else {
             return Stage::Idle;
         };
         let clear = !in_front && self.user_idle(ctx);
-        match self.ui.guide.stage {
-            Stage::Requested { tour: asked, pass } if asked == tour => {
+        let tour = match self.ui.guide.stage {
+            Stage::Requested { tour, pass } if tour == own => {
                 // Views mark only once a tutorial is asked for, and those
                 // drawn after this one only in the next pass: one asked for
                 // waits for a whole pass of marks.
@@ -298,12 +429,14 @@ impl CalibRawApp {
                 if !clear || !marked {
                     return Stage::Requested { tour, pass };
                 }
+                tour
             }
             ref stage => {
-                if !clear || !self.offers_tour(tour) || !self.tour_may_start(ctx, tour) {
+                let mut due = self.due_tours().filter(|_| clear);
+                let Some(tour) = due.find(|&tour| self.tour_may_start(ctx, tour)) else {
                     return Stage::Idle;
-                }
-                // A press restarts the wait, as the user is not idle then.
+                };
+                // Input restarts the wait, as the user is not idle then.
                 let now = ctx.input(|input| input.time);
                 let since = match *stage {
                     Stage::Settling {
@@ -312,49 +445,48 @@ impl CalibRawApp {
                     } if settling == tour => since,
                     _ => now,
                 };
-                let settle = if tour == Tour::MaskEdit {
-                    MASK_EDIT_SETTLE_SECONDS
-                } else {
-                    SETTLE_SECONDS
-                };
+                // The user may be painting or picking photos, but Refine that
+                // was just opened has no strokes to wait for.
+                let refining = !self.masks.stack.subject_refinement.is_empty();
+                let busy =
+                    tour != own || own == Tour::MaskEdit || (own == Tour::Refine && refining);
+                let settle = if busy { PAUSE_SECONDS } else { SETTLE_SECONDS };
                 let left = settle - (now - since);
                 if left > 0.0 {
                     ctx.request_repaint_after(Duration::from_secs_f64(left));
                     return Stage::Settling { tour, since };
                 }
+                tour
             }
-        }
+        };
         ActiveTour::open(ctx, tour, self.guide_device(ctx))
             .map_or(Stage::Idle, |active| Stage::Shown(Box::new(active)))
     }
 
-    /// Whether the screen's own tutorial finds what it is about: one about
-    /// the grid or a mask's controls waits for them, and the selected mask's
-    /// waits while the mask is being drawn (a mask waiting to be drawn keeps
-    /// the screen from being ready).
+    /// Whether the tutorial due finds what it is about: one about the grid or
+    /// a mask's controls waits for them.
     fn tour_may_start(&self, ctx: &egui::Context, tour: Tour) -> bool {
-        let drawing = tour == Tour::MaskEdit
-            && (self.masks.drag.is_some() || self.masks.last_brush_point.is_some());
-        let shows = match tour.needs() {
-            Some(anchor) => anchors::marked(ctx, anchor),
-            None => tour
+        match tour.needs() {
+            [] => tour
                 .pages(self.guide_device(ctx))
                 .iter()
                 .any(|page| page_shows(ctx, page)),
-        };
-        !drawing && shows
+            needs => needs.iter().any(|&anchor| anchors::marked(ctx, anchor)),
+        }
     }
 
     /// Keeps the shown tutorial with its screen: it closes when the screen
     /// goes, takes the wording of a rotated or resized screen, and leaves a
     /// page none of whose things show any more.
     fn follow_screen(&mut self, ctx: &egui::Context) {
-        let screen = self.screen_tour().filter(|_| self.screen_ready());
+        let mut tours = self.screen_tour().into_iter().chain(self.follow_ups());
+        let stays = self.screen_ready()
+            && (self.ui.guide.shown()).is_some_and(|active| tours.any(|tour| tour == active.tour));
         let device = self.guide_device(ctx);
         let Some(active) = self.ui.guide.shown_mut().filter(|active| !active.closing) else {
             return;
         };
-        if screen != Some(active.tour) {
+        if !stays {
             self.close_tour();
             return;
         }
@@ -447,6 +579,7 @@ impl CalibRawApp {
             closing: false,
             motion: SlidesMotion::default(),
         }));
+        self.ui.guide.shown_on = Some((self.ui.active_tab, self.ui.sidebar_tab));
     }
 
     /// Draws the slides, paused while something is `in_front` of them.

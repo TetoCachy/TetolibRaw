@@ -882,14 +882,21 @@ themes when a change affects appearance.
 
 ### Tutorials and feature popups
 
-A tutorial belongs to a screen (`ui/guide/tour.rs`): the first time the screen
-opens, it dims the app and brightens the few things the screen is about, each
+A tutorial belongs to a screen (`ui/guide/tour.rs`), or to a view that takes
+its place, such as Quick preview in the library: the first time it opens, the
+tutorial dims the app and brightens the few things the screen is about, each
 with a title and a sentence or two on a small card, a few to a page and one
 to a page on phones and narrow windows. A feature popup
 (`ui/guide/popup.rs`) explains one control in a card beside its panel while
 the pointer rests on it; touch layouts and users who turned popups off get
 its text as the control's tooltip. `app/guide.rs` decides when either shows
-and keeps the user's answers. The tutorial overlay is the one exception to
+and keeps the user's answers. Besides its own tutorial, which Show tutorial
+opens, a screen can have a follow-up about what shows on it, such as a People
+mask or several selected photos. A follow-up waits for a screen that has shown
+no tutorial or slides since it opened, so it never comes right after another. A
+screen's own tutorial may, where the user opened what it is about, such as Quick
+preview, Refine or a first mask. Only the selected mask's own, once Refine's has
+shown, waits like a follow-up. The tutorial overlay is the one exception to
 "every dialog is a `moduwu_design::Dialog`": it is an egui `Modal` of its own
 (`ui/guide/overlay.rs`, with its scrim, cards and bar in `ui/guide/overlay/`)
 because it must leave holes in its scrim. A dialog that opens over it stacks
@@ -919,19 +926,25 @@ placeholder. A photo is a still WebP, 960x640, without metadata, in
 Every gesture or behaviour the copy names must be the one the view it points
 at handles, on every layout it shows on: give a wording per layout through
 `Device` (touch, overlay, sheet, narrow) where taps, clicks or the place of a
-control differ, and add the translations in the same change.
+control differ, and add the translations in the same change. Name only keys that
+Settings lists as fixed (`ui/settings/shortcuts.rs`): the user can change the
+others.
 
 - Anchor: add an `Anchor` variant named for what it is, not where a layout
   puts it, and mark it where the view draws it with one line:
   `guide::anchors::mark(ui, Anchor::…, rect)` (clipped to `ui.clip_rect()`;
   it scrolls the panel when a page wants it), `mark_block` for a block whose
-  top you know, or `mark_rect` for a rect the caller already clipped. Marking
+  top you know, `mark_start` for one that may be higher than its panel, or
+  `mark_rect` for a rect the caller already clipped. Marking
   costs nothing while no tutorial runs.
 - Page or tour: pages are lists of `Spot`s in `Tour::full_pages`, at most
   `MAX_SPOTS` each. A spot whose anchor a layout does not draw is left out,
   and a page with none is skipped. A new tour adds a `Tour` variant, a key
-  (saved in settings; never change one), an arm in `screen_tour`, and, if
-  it must not start before a part shows, an arm in `Tour::needs`.
+  (saved in settings; never change one), an arm in `screen_tour`, or in
+  `follow_ups` for one about what shows on a screen that has its own, and, if
+  it must not start before a part shows, an arm in `Tour::needs`. Things in one
+  scrolling panel that may not fit it together go on pages of their own, as the
+  panel scrolls to each.
 - Popup: hand the control's response to `guide::explain(ui, response, ||
   Explainer::new(title, glyph).body(…))` after its own tooltip. `note` adds a
   weak word beside the title (Experimental), `detail` a second paragraph, and

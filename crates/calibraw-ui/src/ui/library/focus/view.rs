@@ -16,6 +16,7 @@ use super::*;
 use crate::ui::capture_format::{equipment_name, FIELD_SEPARATOR};
 use crate::ui::components::loading_wave::paint_loading_wave;
 use crate::ui::focus_marks::{self, Outlines};
+use crate::ui::guide::{anchors, Anchor};
 use crate::ui::library::keys::{photo_action, review_from_keyboard, take_grid_key, GridKey};
 use crate::ui::library::review::{compact_review_editor, full_review_editor};
 use crate::ui::photo_details::{
@@ -614,8 +615,9 @@ fn show_view(
             } else {
                 full_review_editor
             };
-            let review = editor(ui, "quick-preview-review", entry.review());
-            action = action.or(review.map(ViewAction::Review));
+            let review = ui.scope(|ui| editor(ui, "quick-preview-review", entry.review()));
+            anchors::mark(ui, Anchor::QuickPreviewRating, review.response.rect);
+            action = action.or(review.inner.map(ViewAction::Review));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let close = moduwu_design::ghost_icon_button(
                     ui,
@@ -631,8 +633,14 @@ fn show_view(
                         .or(step_button(ui, ViewAction::Previous, position > 0))
                         .or(step_button(ui, ViewAction::Next, position < last));
                 }
-                ui.weak(format!("{} / {}", position + 1, last + 1));
+                let count = ui.weak(format!("{} / {}", position + 1, last + 1));
                 show_title(ui, entry, narrow);
+                // As tall as the row: a line of text is too low to point at.
+                let title = egui::Rect::from_x_y_ranges(
+                    count.rect.left()..=ui.min_rect().right(),
+                    ui.max_rect().y_range(),
+                );
+                anchors::mark(ui, Anchor::QuickPreviewTitle, title);
             });
         });
     });
@@ -685,12 +693,15 @@ fn step_button(ui: &mut Ui, step: ViewAction, enabled: bool) -> Option<ViewActio
         ViewAction::Previous => (Icon::CaretLeft, tr("Previous photo")),
         _ => (Icon::CaretRight, tr("Next photo")),
     };
-    ui.add_enabled_ui(enabled, |ui| {
-        moduwu_design::ghost_icon_button(ui, icon, icon_size(ui), label)
-    })
-    .inner
-    .clicked()
-    .then_some(step)
+    let button = ui
+        .add_enabled_ui(enabled, |ui| {
+            moduwu_design::ghost_icon_button(ui, icon, icon_size(ui), label)
+        })
+        .inner;
+    if matches!(step, ViewAction::Next) {
+        anchors::mark(ui, Anchor::QuickPreviewNext, button.rect);
+    }
+    button.clicked().then_some(step)
 }
 
 /// Develop, 100% and Focus, in the order of `ui`'s layout.
@@ -724,7 +735,11 @@ fn view_buttons(ui: &mut Ui, view: &QuickPreview) -> Option<ViewAction> {
     ];
     let mut action = None;
     for (pressed, kind, icon, label) in buttons {
-        if moduwu_design::labelled_icon_button(ui, kind, icon, label, None).clicked() {
+        let button = moduwu_design::labelled_icon_button(ui, kind, icon, label, None);
+        if matches!(pressed, ViewAction::ToggleMarks) {
+            anchors::mark(ui, Anchor::QuickPreviewFocus, button.rect);
+        }
+        if button.clicked() {
             action = Some(pressed);
         }
     }
@@ -771,7 +786,11 @@ fn bottom_controls(
         for (tool, icon, label, selected) in tools {
             ui.vertical(|ui| {
                 ui.set_width(column);
-                if moduwu_design::rail_item(ui, icon, Some(label), label, selected).clicked() {
+                let button = moduwu_design::rail_item(ui, icon, Some(label), label, selected);
+                if matches!(tool, ViewAction::ToggleMarks) {
+                    anchors::mark(ui, Anchor::QuickPreviewFocus, button.rect);
+                }
+                if button.clicked() {
                     pressed = Some(tool);
                 }
             });
@@ -1029,7 +1048,17 @@ fn show_canvas(
         ];
         focus_marks::paint_box(&painter, corners);
     }
+    if view.zoom == Zoom::Fit {
+        anchors::mark_rect(ui.ctx(), Anchor::QuickPreviewPhoto, photo_rect);
+    }
     if let Some(inset) = inset.filter(|_| view.zoom == Zoom::Fit) {
+        // Over the photo it can reach past its edge, and is pointed at with it.
+        if inset.intersects(photo_rect) {
+            anchors::mark_rect(ui.ctx(), Anchor::QuickPreviewPhoto, inset);
+        }
+        if focus.is_some() {
+            anchors::mark_rect(ui.ctx(), Anchor::QuickPreviewInset, inset);
+        }
         let caption = focus_problem(picture.picture.analysis()).unwrap_or(tr("Focus point"));
         paint_inset(
             ui,

@@ -1325,10 +1325,12 @@ impl Preview {
         let photo = viewport.image_rect.intersect(viewport.canvas_rect);
         super::remember_painted_photo(ui.ctx(), Some(photo));
         viewport.remember_shown(ui.ctx());
+        // The photo reaches under the panels over the canvas.
+        let exposed = super::exposed_canvas(ui.ctx()).unwrap_or(viewport.canvas_rect);
         crate::ui::guide::anchors::mark_rect(
             ui.ctx(),
             crate::ui::guide::Anchor::Photo,
-            photo.intersect(ui.clip_rect()),
+            photo.intersect(ui.clip_rect()).intersect(exposed),
         );
         let full_texture = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         if viewport.crop_preview {

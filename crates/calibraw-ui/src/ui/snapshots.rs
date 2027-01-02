@@ -4,6 +4,7 @@ use crate::app::{AppAction, CalibRawApp, ShortcutAction, SnapshotDialog};
 use crate::i18n::{tr, tr_fmt};
 use crate::sidecar::{SnapshotId, SnapshotInfo};
 use crate::ui::components::preview_list::pointer_previews;
+use crate::ui::guide::{anchors, Anchor};
 use crate::ui::side_panel::{HistoryRow, RowIcon};
 use eframe::egui::{self, Ui};
 use egui_phosphor::bold;
@@ -21,6 +22,7 @@ enum RowAction {
 /// Resting the pointer on a snapshot shows it on the preview; a click returns
 /// the edit to it.
 pub(super) fn show_section(ui: &mut Ui, app: &mut CalibRawApp) {
+    let top = ui.cursor().top();
     show_heading(ui, app);
     let mut action = None;
     let mut hovered = None;
@@ -45,6 +47,7 @@ pub(super) fn show_section(ui: &mut Ui, app: &mut CalibRawApp) {
         });
         ui.add_space(moduwu_design::SECTION_BOTTOM_SPACE);
     }
+    anchors::mark_start(ui, Anchor::Snapshots, top);
     match action {
         Some((action, id)) => run(app, action, id),
         None => {

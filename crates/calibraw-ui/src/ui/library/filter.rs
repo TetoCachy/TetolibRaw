@@ -548,6 +548,7 @@ pub(super) fn sort_filter_popup(
         }
     ));
     anchors::mark(ui, Anchor::LibraryFind, response.rect);
+    anchors::mark(ui, Anchor::LibraryFilter, response.rect);
     moduwu_design::dropdown_menu(&response, |ui| {
         let menu = |ui: &mut Ui| {
             sort_filter_menu(

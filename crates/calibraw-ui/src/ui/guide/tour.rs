@@ -9,6 +9,8 @@ use crate::i18n::tr;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tour {
     Library,
+    /// Quick preview, in place of the library's grid.
+    QuickPreview,
     Edit,
     Presets,
     Crop,
@@ -16,6 +18,23 @@ pub(crate) enum Tour {
     Masks,
     /// The Masks panel with a mask selected.
     MaskEdit,
+    /// Refining a Subject or Background mask.
+    Refine,
+    /// A Subject or Background mask not refined yet.
+    SubjectMask,
+    PeopleMask,
+    /// A Sky or Object mask, which has no Refine.
+    AiMaskFix,
+    /// A brush with a feather that has painted, in Masks or Retouch.
+    Brush,
+    /// Several photos selected in the library.
+    Selection,
+    /// Clone or Heal picked, with the source found by CalibRaw.
+    RetouchSource,
+    /// The edit history, in Develop's left panel or its tool sheet.
+    History,
+    /// The library's grid with Focus crops on.
+    FocusCrops,
     Retouch,
     Export,
 }
@@ -63,25 +82,45 @@ impl Tour {
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Library => "library",
+            Self::QuickPreview => "quick_preview",
             Self::Edit => "edit",
             Self::Presets => "presets",
             Self::Crop => "crop",
             Self::Masks => "masks",
             Self::MaskEdit => "mask_edit",
+            Self::Refine => "refine",
+            Self::SubjectMask => "subject_mask",
+            Self::PeopleMask => "people_mask",
+            Self::AiMaskFix => "ai_mask_fix",
+            Self::Brush => "brush",
+            Self::Selection => "selection",
+            Self::RetouchSource => "retouch_source",
+            Self::History => "history",
+            Self::FocusCrops => "focus_crops",
             Self::Retouch => "retouch",
             Self::Export => "export",
         }
     }
 
-    /// What a view must show for the tutorial to start: the grid's photos,
-    /// the mask kinds or the selected mask's controls, which the tutorial is
-    /// mostly about. Others start once anything they point at shows.
-    pub(crate) const fn needs(self) -> Option<Anchor> {
+    /// What a view must show, one of these, for the tutorial to start: what
+    /// it is mostly about. One with none starts once anything it points at
+    /// shows.
+    pub(crate) const fn needs(self) -> &'static [Anchor] {
         match self {
-            Self::Library => Some(Anchor::LibraryGrid),
-            Self::Masks => Some(Anchor::MaskKinds),
-            Self::MaskEdit => Some(Anchor::MaskAdjustments),
-            _ => None,
+            Self::Library => &[Anchor::LibraryGrid],
+            Self::QuickPreview => &[Anchor::QuickPreviewPhoto],
+            Self::Masks => &[Anchor::MaskKinds],
+            Self::MaskEdit => &[Anchor::MaskAdjustments],
+            Self::Refine => &[Anchor::RefineTools],
+            Self::SubjectMask => &[Anchor::RefineButton],
+            // Once people are found: one person has no chips, and a device may
+            // offer no parts.
+            Self::PeopleMask => &[Anchor::PeopleChips, Anchor::PeopleParts],
+            Self::Selection => &[Anchor::SelectByList],
+            Self::RetouchSource => &[Anchor::RetouchSource],
+            Self::History => &[Anchor::HistorySteps],
+            Self::FocusCrops => &[Anchor::LibraryGrid],
+            _ => &[],
         }
     }
 
@@ -110,6 +149,14 @@ impl Tour {
             } else {
                 pointer
             }
+        };
+        // For the masks without Refine.
+        let fix_selection = || {
+            spot(
+                Anchor::MaskCombine,
+                tr("Fix the selection"),
+                tr("Subtract with Brush paints out what doesn't belong, Add with Brush paints in what is missing."),
+            )
         };
         match self {
             Self::Library => vec![
@@ -157,6 +204,50 @@ impl Tour {
                     ),
                 ],
             ],
+            Self::QuickPreview => {
+                let mut pages = vec![vec![
+                    spot(
+                        Anchor::QuickPreviewPhoto,
+                        tr("Look closer"),
+                        pick(
+                            tr("Click a spot to see it at 100% and drag to look around. Click again for the whole photo. Your edits don't show here."),
+                            tr("Swipe for the next photo. Tap a spot to see it at 100% and drag to look around. Tap again for the whole photo. Your edits don't show here."),
+                        ),
+                    ),
+                    spot(
+                        Anchor::QuickPreviewFocus,
+                        tr("Focus"),
+                        tr("Green outlines mark what is sharp, the box where the camera focused."),
+                    ),
+                ]];
+                if !touch {
+                    pages.push(vec![
+                        spot(
+                            Anchor::QuickPreviewNext,
+                            tr("Keyboard"),
+                            tr("The arrow keys go through the photos, Space shows the focus point at 100%, Enter opens Develop and Esc closes Quick preview."),
+                        ),
+                        spot(
+                            Anchor::QuickPreviewRating,
+                            tr("Rate as you go"),
+                            tr("Hold Shift with a rating, flag or label key to go on to the next photo."),
+                        ),
+                    ]);
+                }
+                pages.push(vec![
+                    spot(
+                        Anchor::QuickPreviewInset,
+                        tr("Focus point"),
+                        tr("Opens the photo at 100% where the camera focused."),
+                    ),
+                    spot(
+                        Anchor::QuickPreviewTitle,
+                        tr("Bursts"),
+                        tr("A mark before the name shows the sharpest photo of a burst, and photos that may be soft."),
+                    ),
+                ]);
+                pages
+            }
             Self::Edit => vec![
                 vec![
                     spot(
@@ -293,6 +384,167 @@ impl Tour {
                         tr("These controls change only the selected mask's area."),
                     ),
                 ],
+            ],
+            Self::Refine => vec![
+                vec![
+                    spot(
+                        Anchor::RefineTools,
+                        tr("More than a brush"),
+                        tr("Object finds the outline of what you paint over. Path, Radial and Linear draw a shape."),
+                    ),
+                    spot(
+                        Anchor::RefineMode,
+                        tr("Add or subtract"),
+                        tr("Switches between adding to the subject and subtracting from it. A Background mask changes the other way round."),
+                    ),
+                ],
+                vec![
+                    spot(
+                        Anchor::Photo,
+                        tr("Paint on the photo"),
+                        pick(
+                            tr("Turn the mouse wheel or pinch to zoom in on the edge. Hold Space and drag to move the photo."),
+                            tr("Pinch to zoom in on the edge, and drag with two fingers to move the photo."),
+                        ),
+                    ),
+                    spot(
+                        Anchor::RefineButton,
+                        tr("Done"),
+                        tr("Your strokes stay. Press Refine again to add to them or to delete some."),
+                    ),
+                ],
+            ],
+            Self::SubjectMask => vec![vec![spot(
+                Anchor::RefineButton,
+                tr("Refine the edge"),
+                tr("Paint in a part the mask missed, or paint out what doesn't belong."),
+            )]],
+            // The faces have a page of their own: together with the parts they
+            // may be higher than the panel, which scrolls to both.
+            Self::PeopleMask => vec![
+                vec![spot(
+                    Anchor::PeopleChips,
+                    tr("Pick people"),
+                    pick(
+                        tr("Click a face here, or the person on the photo, to add them or take them out."),
+                        tr("Tap a face here, or the person on the photo, to add them or take them out."),
+                    ),
+                )],
+                vec![
+                    spot(
+                        Anchor::PeopleParts,
+                        tr("Only a part"),
+                        tr("Turn on Hair, Clothes or another part to select only that. With several on, Separate masks gives each a mask of its own."),
+                    ),
+                    fix_selection(),
+                ],
+            ],
+            Self::AiMaskFix => vec![vec![fix_selection()]],
+            Self::Brush => {
+                let mut page = Vec::new();
+                // A finger paints: only a pointer's other button sizes.
+                if !touch {
+                    page.push(spot(
+                        Anchor::Photo,
+                        tr("Size the brush on the photo"),
+                        tr("Hold the right mouse button and drag: sideways for the size, up or down for the feather."),
+                    ));
+                }
+                page.push(spot(
+                    Anchor::BrushValues,
+                    tr("Size and feather"),
+                    pick(
+                        tr("The upper button sets the size, the lower one the feather. Drag it up or down, click it for a slider, or double-click it to reset it."),
+                        tr("The upper button sets the size, the lower one the feather. Drag it up or down, tap it for a slider, or double-tap it to reset it."),
+                    ),
+                ));
+                vec![page]
+            }
+            Self::Selection => {
+                let mut more = vec![
+                    spot(
+                        Anchor::SelectionPresets,
+                        tr("Presets"),
+                        tr("Under Edits, this menu applies a preset to all of them."),
+                    ),
+                    spot(
+                        Anchor::SelectByList,
+                        tr("Select by list"),
+                        tr("Paste file names, such as the picks a client sent, to select those photos."),
+                    ),
+                ];
+                if touch {
+                    more.push(spot(
+                        Anchor::LibraryGrid,
+                        tr("Select a run"),
+                        tr("Touch and hold a photo, then drag to select the photos on the way."),
+                    ));
+                }
+                vec![
+                    // The bar has room for both buttons, or More is where they are.
+                    vec![
+                        spot(
+                            Anchor::SelectionActions,
+                            tr("Work on them together"),
+                            tr("Batch edit changes settings and file names of all of them. Merge turns them into one photo, such as an HDR or a panorama."),
+                        ),
+                        spot(
+                            Anchor::SelectionMore,
+                            tr("Work on them together"),
+                            tr("In this menu, Merge turns them into one photo, such as an HDR or a panorama. Batch edit, under Edits, changes settings and file names of all of them."),
+                        ),
+                    ],
+                    more,
+                ]
+            }
+            Self::RetouchSource => {
+                let mut page = vec![spot(
+                    Anchor::RetouchSource,
+                    tr("Source"),
+                    pick(
+                        tr("Auto finds an area to copy from for each stroke. Next source tries another one."),
+                        tr("Auto finds an area to copy from for each stroke. Next source tries another one. To choose it yourself, pick Manual, then Set source on canvas."),
+                    ),
+                )];
+                if !touch {
+                    page.push(spot(
+                        Anchor::Photo,
+                        tr("Choose the source yourself"),
+                        tr("Ctrl-click (Command-click on macOS) or right-click the photo where Clone or Heal should copy from."),
+                    ));
+                }
+                vec![page]
+            }
+            // A page each: many snapshots push the steps out of the panel.
+            Self::History => vec![
+                vec![spot(
+                    Anchor::HistorySteps,
+                    tr("History"),
+                    pick(
+                        tr("Rest the pointer on a step to preview it, and click it to return to it. Right-click one to save it as a snapshot."),
+                        tr("Tap a step to return to it. Touch and hold one to save it as a snapshot."),
+                    ),
+                )],
+                vec![spot(
+                    Anchor::Snapshots,
+                    tr("Snapshots"),
+                    pick(
+                        tr("The plus saves your edit as it is now. Click a snapshot to return to it."),
+                        tr("The plus saves your edit as it is now. Tap a snapshot to return to it."),
+                    ),
+                )],
+            ],
+            Self::FocusCrops => vec![
+                vec![spot(
+                    Anchor::LibraryGrid,
+                    tr("Focus crops"),
+                    tr("Each photo shows the place where the camera focused, at 100%. A crosshair marks the sharpest of a burst, a drop one that may be soft."),
+                )],
+                vec![spot(
+                    Anchor::LibraryFilter,
+                    tr("Find soft photos"),
+                    tr("Possibly soft in this menu shows only the photos with a drop."),
+                )],
             ],
             Self::Retouch => vec![vec![
                 spot(
