@@ -474,7 +474,6 @@ mod ui_review_tests;
 
 pub(crate) use ai::ObjectTarget;
 use ai::{AiUpdate, MaskSourceCapture, ObjectJobTarget, PeopleState};
-pub(crate) use lifecycle::DocumentSource;
 pub(crate) use lifecycle::ProfileReload;
 use lifecycle::{
     masks_have_missing_range_sources, needs_canonical_mask_source,

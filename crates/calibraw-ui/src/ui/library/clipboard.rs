@@ -107,11 +107,11 @@ fn with_each_moved_file_once(mut clipboard: ImageClipboard) -> ImageClipboard {
 
 /// Copied photos become new photos, each with the edits it was copied with.
 /// The photos left when `steps` are cancelled stay on the clipboard.
-/// `open_photo` was closed for the move of its file.
+/// `open` is what becomes of the open photo if its file is among those moved.
 fn run_image_paste(
     clipboard: ImageClipboard,
     destination: LibraryTransferDestination,
-    mut open_photo: Option<SidecarTarget>,
+    open: OpenPhotoMove,
     platform: &dyn Platform,
     steps: &JobSteps,
 ) -> AssetTransferCompletion {
@@ -121,11 +121,23 @@ fn run_image_paste(
     let mut completed = 0usize;
     let mut errors = Vec::new();
     let mut remaining = clipboard.assets.clone();
+    let (mut open_photo, stays) = match open {
+        OpenPhotoMove::Goes(closed) => (closed, None),
+        OpenPhotoMove::Stays(photo) => (None, Some(photo)),
+    };
 
     for asset in steps.each(clipboard.assets) {
         if moves && asset_is_at_destination(&asset, &destination) {
             completed += 1;
             remaining.retain(|candidate| candidate.id != asset.id);
+            continue;
+        }
+        if stays
+            .as_ref()
+            .is_some_and(|open| open.same_file(&asset.locator))
+        {
+            let (name, error) = (photo_name(&asset.locator), tr("Could not save edits"));
+            errors.push(format!("{name}: {error}"));
             continue;
         }
         let result = copy_asset_to_destination(&asset, &destination, moves, platform, steps)
@@ -147,6 +159,7 @@ fn run_image_paste(
                 remaining.retain(|candidate| candidate.id != asset.id);
                 let open = open_photo
                     .as_mut()
+                    .map(|open| &mut open.photo)
                     .filter(|open| open.same_file(&asset.locator));
                 if let (Some(open), Some(ImportedLibraryAsset::Desktop(path))) = (open, moved) {
                     *open = SidecarTarget::Desktop(PhotoFile::new(path, open.copy()));
@@ -269,6 +282,7 @@ pub(super) fn start_duplicate_assets(
     match action {
         Ok(action) => {
             app.library.asset_transfer = Some(action);
+            app.library.taken_away = None;
             app.library.status = status;
         }
         Err(error) => app.library.report(tr_fmt(
@@ -278,24 +292,43 @@ pub(super) fn start_duplicate_assets(
     }
 }
 
-/// Closes the open photo when pasting `clipboard` moves its file, whose edits
-/// would be saved at the old place otherwise. Returns which version it was; it
-/// opens again at the new place ([`AssetTransferCompletion::open_photo`]).
-fn close_for_move(
-    app: &mut CalibRawApp,
+/// The photos whose files pasting `clipboard` moves to `destination`.
+fn moved_photos(
     clipboard: &ImageClipboard,
     destination: &LibraryTransferDestination,
-) -> Option<SidecarTarget> {
+) -> Vec<SidecarTarget> {
     if clipboard.mode != ImageClipboardMode::Cut {
-        return None;
+        return Vec::new();
     }
-    let open = clipboard
+    clipboard
         .assets
         .iter()
         .filter(|asset| !asset_is_at_destination(asset, destination))
-        .find_map(|asset| app.open_version_of(&asset.locator))?;
-    app.close_open_photo();
-    Some(open)
+        .map(|asset| asset.locator.clone())
+        .collect()
+}
+
+/// Lets go of the open photo if its file is among the `moved` ones, as its
+/// edits would be saved at the old place otherwise, and sends `answer` what
+/// becomes of it: for a photo with edits to save, once that has ended
+/// (`CalibRawApp::poll_open_photo_to_move`).
+fn close_for_move(
+    app: &mut CalibRawApp,
+    moved: &[SidecarTarget],
+    answer: mpsc::Sender<OpenPhotoMove>,
+) {
+    let moves = |open: &SidecarTarget| moved.iter().any(|photo| photo.same_file(open));
+    if let Some(photo) = app.persistence.sidecar_target.clone().filter(moves) {
+        app.save_open_snapshots();
+        app.save_open_photo();
+        app.library.open_photo_to_move = Some(OpenPhotoToMove { photo, answer });
+        return;
+    }
+    let view = app.shown_view();
+    let closed = app
+        .take_from_develop(moves)
+        .map(|photo| PhotoToReopen { photo, view });
+    let _ = answer.send(OpenPhotoMove::Goes(closed));
 }
 
 pub(super) fn start_image_clipboard_paste(
@@ -319,9 +352,9 @@ pub(super) fn start_image_clipboard_paste(
     let clipboard = with_each_moved_file_once(clipboard);
     app.settle_library_review_saves();
     save_open_photo_among(app, &clipboard.assets);
-    let open = close_for_move(app, &clipboard, &destination);
-    let closed = open.clone();
     let saved = app.edit_saves_written();
+    let moved = moved_photos(&clipboard, &destination);
+    let (answer, open) = mpsc::channel();
     let platform = Arc::clone(&app.library.platform);
     let action = FileAction::start(
         context,
@@ -331,6 +364,11 @@ pub(super) fn start_image_clipboard_paste(
         clipboard.assets.len(),
         move |steps| {
             let _ = saved.recv();
+            let open = open.recv().unwrap_or_else(|_| {
+                // The app closes.
+                steps.cancel();
+                OpenPhotoMove::Goes(None)
+            });
             run_image_paste(clipboard, destination, open, &*platform, steps)
         },
     );
@@ -338,13 +376,12 @@ pub(super) fn start_image_clipboard_paste(
         Ok(action) => {
             app.library.asset_transfer = Some(action);
             app.library.status = status;
+            close_for_move(app, &moved, answer);
+            app.library.taken_away = Some(TakenAway::Photos(moved));
         }
-        Err(error) => {
-            app.library.moved_open_photo = closed;
-            app.library.report(tr_fmt(
-                "Could not start Library paste: {error}",
-                &[("error", &error)],
-            ));
-        }
+        Err(error) => app.library.report(tr_fmt(
+            "Could not start Library paste: {error}",
+            &[("error", &error)],
+        )),
     }
 }

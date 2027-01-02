@@ -585,15 +585,19 @@ fn show_library_folder_move_dialog(ui: &mut Ui, app: &mut CalibRawApp) {
     let confirmed = app.library.folder_move_confirmation.take();
     if action == moduwu_design::DialogAction::Confirm {
         if let (Some(root), Some(folder_move)) = (app.library.root_folder.clone(), confirmed) {
-            app.library.start_folder_operation(
-                LibraryFolderOperation::Move {
-                    root,
-                    source: folder_move.source,
-                    destination_parent: folder_move.destination_parent,
-                    new_name: None,
-                },
-                ui.ctx(),
-            );
+            // A photo can have opened since the folder was dropped.
+            if app.develop_photo_is_in(&folder_move.source) {
+                app.library
+                    .report(tr("Open an image outside this folder before moving it."));
+                return;
+            }
+            let operation = LibraryFolderOperation::Move {
+                root,
+                source: folder_move.source,
+                destination_parent: folder_move.destination_parent,
+                new_name: None,
+            };
+            folders::start_folder_operation(app, operation, ui.ctx());
         }
     }
 }
@@ -601,6 +605,14 @@ fn show_library_folder_move_dialog(ui: &mut Ui, app: &mut CalibRawApp) {
 pub(super) fn show_library_folder_dialogs(ui: &mut Ui, app: &mut CalibRawApp) {
     let mut close_name_dialog = false;
     let mut name_operation = None;
+    // A photo can have opened since the dialog did.
+    let photo_is_inside = match app.library.folder_name_dialog.as_ref() {
+        Some(LibraryFolderNameDialog {
+            kind: LibraryFolderNameDialogKind::Rename { source },
+            ..
+        }) => app.develop_photo_is_in(source),
+        _ => false,
+    };
     if let Some(dialog) = app.library.folder_name_dialog.as_mut() {
         let title = match dialog.kind {
             LibraryFolderNameDialogKind::Create { .. } => tr("New folder"),
@@ -637,6 +649,10 @@ pub(super) fn show_library_folder_dialogs(ui: &mut Ui, app: &mut CalibRawApp) {
         );
         match action {
             moduwu_design::DialogAction::Cancel => close_name_dialog = true,
+            moduwu_design::DialogAction::Confirm if photo_is_inside => {
+                dialog.error =
+                    Some(tr("Open an image outside this folder before renaming it.").to_owned());
+            }
             moduwu_design::DialogAction::Confirm => match validate_folder_name(&dialog.name) {
                 Ok(_) => match app.library.root_folder.clone() {
                     None => close_name_dialog = true,
@@ -674,7 +690,7 @@ pub(super) fn show_library_folder_dialogs(ui: &mut Ui, app: &mut CalibRawApp) {
         app.library.folder_name_dialog = None;
     }
     if let Some(operation) = name_operation {
-        app.library.start_folder_operation(operation, ui.ctx());
+        folders::start_folder_operation(app, operation, ui.ctx());
     }
 
     show_library_folder_move_dialog(ui, app);
@@ -723,14 +739,11 @@ pub(super) fn show_library_folder_dialogs(ui: &mut Ui, app: &mut CalibRawApp) {
     }
     if confirm_delete {
         if let (Some(root), Some(target)) = (app.library.root_folder.clone(), delete_target) {
-            let closed = app.close_photo(
+            app.take_from_develop(
                 |open| matches!(open, SidecarTarget::Desktop(photo) if photo.path().starts_with(&target)),
             );
-            if closed.is_some() {
-                app.close_open_photo();
-            }
-            app.library
-                .start_folder_operation(LibraryFolderOperation::Delete { root, target }, ui.ctx());
+            let operation = LibraryFolderOperation::Delete { root, target };
+            folders::start_folder_operation(app, operation, ui.ctx());
         }
     }
 }
@@ -821,19 +834,14 @@ pub(super) fn show_library_raw_name_dialog(
             photo_renamed(app, ui.ctx(), &asset, &renamed, &name);
             if let Some(open) = open {
                 let photo = PhotoFile::new(destination, open.copy());
-                app.open_document(crate::app::DocumentSource::desktop(photo, name), frame);
+                app.reopen_photo(SidecarTarget::Desktop(photo), frame);
             }
         }
         Err(error) => {
             photo_not_renamed(app, error);
             if let Some(open) = open.filter(|_| path.is_file()) {
-                let label = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(tr("local RAW"))
-                    .to_owned();
                 let photo = PhotoFile::new(path, open.copy());
-                app.open_document(crate::app::DocumentSource::desktop(photo, label), frame);
+                app.reopen_photo(SidecarTarget::Desktop(photo), frame);
             }
         }
     }

@@ -73,6 +73,7 @@ impl LibraryState {
     pub(in crate::ui::library) fn start_folder_operation(
         &mut self,
         operation: LibraryFolderOperation,
+        saved: mpsc::Receiver<()>,
         context: &egui::Context,
     ) {
         if self.file_action_in_progress() {
@@ -87,15 +88,24 @@ impl LibraryState {
             | LibraryFolderOperation::Move { root, .. }
             | LibraryFolderOperation::Delete { root, .. } => root.clone(),
         };
+        let taken_away = match &operation {
+            LibraryFolderOperation::Move { source, .. } => Some(source),
+            LibraryFolderOperation::Delete { target, .. } => Some(target),
+            LibraryFolderOperation::Create { .. } | LibraryFolderOperation::Copy { .. } => None,
+        };
+        self.taken_away = taken_away.cloned().map(TakenAway::Folder);
         let action = FileAction::start(
             context,
             "calibraw-library-folder-operation",
             folder_operation_title(&operation),
             status.clone(),
             1,
-            move |steps| LibraryFolderOperationCompletion {
-                root: operation_root,
-                result: run_folder_operation(operation, steps),
+            move |steps| {
+                let _ = saved.recv();
+                LibraryFolderOperationCompletion {
+                    root: operation_root,
+                    result: run_folder_operation(operation, steps),
+                }
             },
         );
         match action {

@@ -357,6 +357,9 @@ pub(crate) struct LibraryOpen {
     pub(crate) requested: LibraryPhoto,
     /// The latest photo tapped meanwhile.
     pub(crate) next: Option<LibraryPhoto>,
+    /// A library action has taken `requested` away, so it is thrown away once
+    /// the platform hands it over.
+    pub(crate) discarded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

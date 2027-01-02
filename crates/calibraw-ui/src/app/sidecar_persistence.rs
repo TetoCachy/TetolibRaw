@@ -366,8 +366,22 @@ impl CalibRawApp {
         self.persistence.sidecar_in_flight.is_some() || !self.persistence.sidecar_pending.is_empty()
     }
 
+    /// Whether edits of a photo that was open before the present one wait to be
+    /// saved or are being saved.
+    pub(in crate::app) fn earlier_edit_saves_pending(&self) -> bool {
+        let open = self.persistence.document_generation;
+        self.persistence
+            .sidecar_in_flight
+            .is_some_and(|job| job.generation != open)
+            || self
+                .persistence
+                .sidecar_pending
+                .iter()
+                .any(|request| request.generation != open)
+    }
+
     /// For a worker that reads sidecars: receiving from it ends, with an error,
-    /// once the edit saves queued so far are written.
+    /// once the edit saves queued so far have ended, also those that failed.
     pub(crate) fn edit_saves_written(&mut self) -> mpsc::Receiver<()> {
         let (waiter, written) = mpsc::channel();
         if self.edit_saves_pending() {

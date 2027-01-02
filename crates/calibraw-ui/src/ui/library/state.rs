@@ -245,6 +245,8 @@ impl LibraryState {
             chosen_copy_selection: None,
             asset_transfer: None,
             moved_open_photo: None,
+            open_photo_to_move: None,
+            taken_away: None,
             lists_equipment: false,
             merge: None,
             merge_dialog: None,
@@ -283,8 +285,33 @@ impl LibraryState {
     }
 
     /// The photo closed because a paste moved its file, where it is now.
-    pub(crate) fn take_moved_open_photo(&mut self) -> Option<SidecarTarget> {
+    pub(crate) fn take_moved_open_photo(&mut self) -> Option<PhotoToReopen> {
         self.moved_open_photo.take()
+    }
+
+    /// The open photo whose last edits the running paste waits for.
+    pub(crate) fn open_photo_to_move(&self) -> Option<&SidecarTarget> {
+        self.open_photo_to_move.as_ref().map(|moving| &moving.photo)
+    }
+
+    pub(crate) fn answer_open_photo_to_move(&mut self, answer: OpenPhotoMove) {
+        if let Some(moving) = self.open_photo_to_move.take() {
+            let _ = moving.answer.send(answer);
+        }
+    }
+
+    /// Whether the running file action moves or deletes the file of `photo`.
+    pub(crate) fn takes_away(&self, photo: &SidecarTarget) -> bool {
+        match &self.taken_away {
+            Some(TakenAway::Photos(photos)) => {
+                self.asset_transfer.is_some() && photos.iter().any(|moved| moved.same_file(photo))
+            }
+            Some(TakenAway::Folder(folder)) => {
+                self.folder_operation.is_some()
+                    && matches!(photo, SidecarTarget::Desktop(photo) if photo.path().starts_with(folder))
+            }
+            None => false,
+        }
     }
 
     pub(crate) fn take_reported(&mut self) -> Vec<String> {

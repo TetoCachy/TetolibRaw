@@ -2,6 +2,7 @@ use crate::app::CalibRawApp;
 use crate::app::JobSteps;
 use crate::app::LibraryExportDestination;
 use crate::app::LibraryJob;
+use crate::app::PhotoToReopen;
 use crate::i18n::{tr, tr_fmt};
 use crate::pipeline::{
     is_supported_image_path, load_raw_display_metadata, load_raw_thumbnail,
@@ -861,7 +862,28 @@ struct AssetTransferCompletion {
     clear_clipboard: bool,
     remaining_clipboard: Option<ImageClipboard>,
     /// The photo closed because its file was to move, where it is now.
-    open_photo: Option<SidecarTarget>,
+    open_photo: Option<PhotoToReopen>,
+}
+
+/// What becomes of the open photo when a paste moves its file.
+pub(crate) enum OpenPhotoMove {
+    /// It moves, and then opens again if it was closed for that.
+    Goes(Option<PhotoToReopen>),
+    /// Its last edits could not be saved: the file stays, with them in Develop.
+    Stays(SidecarTarget),
+}
+
+/// The open photo whose last edits a paste waits for, to move its file.
+struct OpenPhotoToMove {
+    photo: SidecarTarget,
+    answer: mpsc::Sender<OpenPhotoMove>,
+}
+
+/// What the running file action moves or deletes.
+enum TakenAway {
+    /// The files of these photos, by a paste.
+    Photos(Vec<SidecarTarget>),
+    Folder(PathBuf),
 }
 
 struct ThumbnailWorker {
@@ -1205,7 +1227,10 @@ pub(crate) struct LibraryState {
     chosen_copy_selection: Option<crate::sidecar::EditSelection>,
     asset_transfer: Option<FileAction<AssetTransferCompletion>>,
     /// See [`AssetTransferCompletion::open_photo`]; the app opens it again.
-    moved_open_photo: Option<SidecarTarget>,
+    moved_open_photo: Option<PhotoToReopen>,
+    open_photo_to_move: Option<OpenPhotoToMove>,
+    /// Set as each paste or folder operation starts.
+    taken_away: Option<TakenAway>,
     /// Sort & filter lists the cameras or lenses of all photos.
     lists_equipment: bool,
     merge: Option<merge::MergeTask>,

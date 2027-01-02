@@ -1,7 +1,8 @@
 //! Detaching or resetting the open document before library file operations.
 
 use super::*;
-use crate::sidecar::SidecarTarget;
+use crate::sidecar::{LibraryPhoto, SidecarTarget};
+use crate::ui::library::OpenPhotoMove;
 
 impl CalibRawApp {
     /// Closes the open photo when it is a version of the photo file of
@@ -11,17 +12,72 @@ impl CalibRawApp {
         self.close_photo(|open| open.same_file(photo))
     }
 
-    /// The version of the photo file of `photo` that is open or opening.
-    pub(crate) fn open_version_of(&self, photo: &SidecarTarget) -> Option<SidecarTarget> {
-        let opening = self.develop.running_load.as_ref();
-        self.persistence
-            .sidecar_target
-            .as_ref()
-            .or(opening
-                .filter(|load| !load.background())
-                .map(RunningLoad::target))
-            .filter(|open| open.same_file(photo))
-            .cloned()
+    /// Closes the open photo if it `is_meant`, or stops opening it, also where
+    /// the platform still hands its file over, and shows none: for a library
+    /// action that takes its file away. Returns which photo it was.
+    pub(crate) fn take_from_develop(
+        &mut self,
+        is_meant: impl Fn(&SidecarTarget) -> bool,
+    ) -> Option<SidecarTarget> {
+        let taken = self
+            .close_photo(&is_meant)
+            .or_else(|| self.discard_library_open(&is_meant))?;
+        self.close_open_photo();
+        Some(taken)
+    }
+
+    /// Has the photo thrown away that the platform hands over, if it
+    /// `is_meant`, and forgets one tapped since that is. Returns the former.
+    fn discard_library_open(
+        &mut self,
+        is_meant: impl Fn(&SidecarTarget) -> bool,
+    ) -> Option<SidecarTarget> {
+        let is_meant = |photo: &LibraryPhoto| is_meant(&SidecarTarget::Android(photo.clone()));
+        let open = self.android.library_open.as_mut()?;
+        open.next = open.next.take().filter(|next| !is_meant(next));
+        open.discarded |= is_meant(&open.requested);
+        open.discarded
+            .then(|| SidecarTarget::Android(open.requested.clone()))
+    }
+
+    /// Whether the photo that is open or opening lies in `folder`.
+    pub(crate) fn develop_photo_is_in(&self, folder: &std::path::Path) -> bool {
+        let opening = self.develop.running_load.as_ref().map(RunningLoad::target);
+        let open = self.persistence.sidecar_target.as_ref().or(opening);
+        matches!(open, Some(SidecarTarget::Desktop(photo)) if photo.path().starts_with(folder))
+    }
+
+    /// Has the open photo closed for a paste that moves its file, once its last
+    /// edits are saved. If that fails, the photo stays open where it is, with
+    /// its edits, and the paste leaves it there.
+    pub(in crate::app) fn poll_open_photo_to_move(&mut self) {
+        let Some(photo) = self.library.open_photo_to_move().cloned() else {
+            return;
+        };
+        let saving = self.edit_saves_pending() || self.library.review_saves_pending();
+        if saving || self.edit_in_progress(&self.egui_ctx) {
+            return;
+        }
+        let answer = if !self.photo_is_open(&photo) {
+            // The person has gone on to another photo.
+            OpenPhotoMove::Goes(None)
+        } else if self.library.file_action_cancelled() {
+            OpenPhotoMove::Stays(photo)
+        } else {
+            match self.save_status() {
+                SaveStatus::Failed => OpenPhotoMove::Stays(photo),
+                SaveStatus::Pending | SaveStatus::Saving => {
+                    self.save_open_photo();
+                    return;
+                }
+                SaveStatus::Saved | SaveStatus::Unavailable => {
+                    let view = self.shown_view();
+                    self.close_open_photo();
+                    OpenPhotoMove::Goes(Some(PhotoToReopen { photo, view }))
+                }
+            }
+        };
+        self.library.answer_open_photo_to_move(answer);
     }
 
     /// Closes the open photo if it is `photo`, and returns whether it was.
@@ -73,13 +129,9 @@ impl CalibRawApp {
     pub(crate) fn unlink_android_library_folder(&mut self, key: String) {
         // How the Android bridge names a linked folder's photos.
         let photo_prefix = format!("calibraw-tree://{key}/");
-        let open_photo_is_there = matches!(
-            self.persistence.sidecar_target.as_ref(),
-            Some(SidecarTarget::Android(photo)) if photo.raw_uri.starts_with(&photo_prefix)
-        );
-        if open_photo_is_there {
-            self.close_open_photo();
-        }
+        self.take_from_develop(|open| {
+            matches!(open, SidecarTarget::Android(photo) if photo.raw_uri.starts_with(&photo_prefix))
+        });
         let platform = std::sync::Arc::clone(&self.platform);
         self.start_library_job(
             LibraryJob::Unlink,
@@ -122,7 +174,7 @@ impl CalibRawApp {
 
     /// Also without a change to save: where the sidecar is gone, only the open
     /// photo still has its snapshots, and a library action would not find them.
-    pub(in crate::app) fn save_open_snapshots(&mut self) {
+    pub(crate) fn save_open_snapshots(&mut self) {
         if !self.snapshots().is_empty() {
             self.commit_edit_history_now();
             self.queue_current_sidecar_save(true);

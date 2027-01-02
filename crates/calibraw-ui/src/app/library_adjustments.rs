@@ -1317,7 +1317,7 @@ impl CalibRawApp {
         read: impl FnOnce() -> T + Send + 'static,
         finish: impl FnOnce(&mut CalibRawApp, &eframe::Frame, &egui::Context, T) + Send + 'static,
     ) {
-        if self.caps().has_folders() {
+        if self.caps().has_folders() && !self.earlier_edit_saves_pending() {
             finish(self, frame, &self.egui_ctx.clone(), read());
             return;
         }
@@ -1325,7 +1325,8 @@ impl CalibRawApp {
     }
 
     /// [`Self::start_library_steps`], except that a single photo of a folder is
-    /// done right away: several would hold up the frame on any storage.
+    /// done right away: several would hold up the frame on any storage. It too
+    /// waits for the last edits of a photo that was just left, which may be it.
     pub(crate) fn queue_library_steps<T: Send + 'static>(
         &mut self,
         job: LibraryJob,
@@ -1334,7 +1335,7 @@ impl CalibRawApp {
         work: impl FnOnce(&JobSteps) -> T + Send + 'static,
         finish: impl FnOnce(&mut CalibRawApp, &eframe::Frame, &egui::Context, T) + Send + 'static,
     ) {
-        if photos > 1 || !self.caps().has_folders() {
+        if photos > 1 || !self.caps().has_folders() || self.earlier_edit_saves_pending() {
             self.start_library_steps(job, photos, work, finish);
         } else {
             let result = work(&JobSteps::new(photos));

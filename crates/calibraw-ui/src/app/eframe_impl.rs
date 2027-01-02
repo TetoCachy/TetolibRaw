@@ -276,6 +276,7 @@ impl CalibRawApp {
         self.poll_merge(frame);
         self.poll_library_review_saves();
         self.poll_adjustment_job(frame);
+        self.poll_open_photo_to_move();
         self.reopen_photo_after_batch(frame);
         self.reopen_moved_photo(frame);
         self.resume_pending_ai_denoise();

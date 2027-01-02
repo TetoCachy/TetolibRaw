@@ -114,6 +114,11 @@ impl LibraryState {
             .filter(|remaining| !remaining.is_zero())
     }
 
+    pub(crate) fn file_action_cancelled(&self) -> bool {
+        self.running_file_action()
+            .is_some_and(|(steps, _)| steps.cancelled())
+    }
+
     pub(crate) fn cancel_file_action(&self) {
         if let Some((steps, _)) = self.running_file_action() {
             steps.cancel();

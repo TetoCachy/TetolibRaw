@@ -704,10 +704,13 @@ canvases, mask cards, and colour controls in their existing components.
   - What writes edits changes those of the open photo in the editor, and stops
     a photo that is still opening to open it again afterwards
     (`stop_opening`): its load may have read the edits before.
-  - What moves or deletes the file closes the photo. Then the photo opens again
-    at its new place, or Develop goes on to the nearest shown one that stays.
-    With none, `close_open_photo` leaves Develop empty: edits to a photo whose
-    file is gone would not be saved.
+  - What moves or deletes the file closes the photo (`take_from_develop`), or
+    asks for another one to be opened first (`develop_photo_is_in`), and checks
+    that again when a dialog is confirmed, as a load may have ended meanwhile.
+    Then the photo opens again at its new place, or Develop goes on to the
+    nearest shown one that stays. With none, `close_open_photo` leaves Develop
+    empty: edits to a photo whose file is gone would not be saved. While a
+    `FileAction` runs, `LibraryState::takes_away` keeps its photos from opening.
 - While a photo opens, also in place of another, Develop's panels and
   Portrait's sheet have nothing of it, or defaults in place of its edit
   (`ui::photo_contents`). What only an open photo has takes

@@ -286,11 +286,7 @@ pub(super) fn apply_library_folder_ui_action(
                 return;
             };
             if clipboard.mode == LibraryFolderClipboardMode::Cut
-                && app
-                    .develop
-                    .current_path
-                    .as_ref()
-                    .is_some_and(|path| path.starts_with(&clipboard.path))
+                && app.develop_photo_is_in(&clipboard.path)
             {
                 app.library
                     .report(tr("Open an image outside this folder before moving it."));
@@ -309,7 +305,7 @@ pub(super) fn apply_library_folder_ui_action(
                     new_name: None,
                 },
             };
-            app.library.start_folder_operation(operation, context);
+            start_folder_operation(app, operation, context);
         }
         LibraryFolderUiAction::PasteImages(destination_parent) => {
             start_image_clipboard_paste(
@@ -320,12 +316,7 @@ pub(super) fn apply_library_folder_ui_action(
         }
         LibraryFolderUiAction::ImportPhotos(folder) => app.open_library_import_dialog(folder),
         LibraryFolderUiAction::Rename(source) => {
-            if app
-                .develop
-                .current_path
-                .as_ref()
-                .is_some_and(|path| path.starts_with(&source))
-            {
+            if app.develop_photo_is_in(&source) {
                 app.library
                     .report(tr("Open an image outside this folder before renaming it."));
                 return;
@@ -350,12 +341,7 @@ pub(super) fn apply_library_folder_ui_action(
             app.library.folder_delete_confirmation = Some(path);
         }
         LibraryFolderUiAction::Move(folder_move) => {
-            if app
-                .develop
-                .current_path
-                .as_ref()
-                .is_some_and(|path| path.starts_with(&folder_move.source))
-            {
+            if app.develop_photo_is_in(&folder_move.source) {
                 app.library
                     .report(tr("Open an image outside this folder before moving it."));
                 return;
@@ -365,6 +351,23 @@ pub(super) fn apply_library_folder_ui_action(
         LibraryFolderUiAction::TogglePin(folder) => app.library.toggle_pinned_folder(folder),
         LibraryFolderUiAction::Refresh => app.library.refresh(context),
     }
+}
+
+/// Starts `operation` once the edits are saved of photos it may copy or take
+/// away.
+pub(in crate::ui::library) fn start_folder_operation(
+    app: &mut CalibRawApp,
+    operation: LibraryFolderOperation,
+    context: &egui::Context,
+) {
+    if let LibraryFolderOperation::Copy { source, .. } = &operation {
+        if app.develop_photo_is_in(source) {
+            app.save_open_photo();
+        }
+    }
+    let saved = app.edit_saves_written();
+    app.library
+        .start_folder_operation(operation, saved, context);
 }
 
 pub(in crate::ui::library) fn start_local_library_export(

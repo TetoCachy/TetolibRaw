@@ -1012,6 +1012,14 @@ pub(crate) struct ToneCurveOverlay {
     pub(crate) sidebar: bool,
 }
 
+/// A photo closed for a library action or a batch job, to open again after it.
+#[derive(Clone, Debug)]
+pub(crate) struct PhotoToReopen {
+    pub(crate) photo: SidecarTarget,
+    /// The zoom and position it was shown at; `None` fits it.
+    pub(crate) view: Option<KeptView>,
+}
+
 pub(crate) struct DevelopUiState {
     pub(crate) histogram_open: bool,
     pub(crate) histogram_overlay: bool,
@@ -1019,10 +1027,9 @@ pub(crate) struct DevelopUiState {
     pub(crate) loading_thumbnail: DevelopLoadingThumbnailState,
     pub(crate) filmstrip_open: bool,
     pub(crate) filmstrip_scroll: crate::ui::develop::FilmstripScroll,
-    /// The photo Develop showed, and its zoom and position, when a batch job
-    /// that opens photos of its own started from it; it opens again once the
-    /// job has ended.
-    pub(crate) photo_after_batch: Option<(SidecarTarget, Option<KeptView>)>,
+    /// The photo Develop showed when a batch job that opens photos of its own
+    /// started from it; it opens again once the job has ended.
+    pub(crate) photo_after_batch: Option<PhotoToReopen>,
     /// Whether the Develop tool surface is shown. Selecting the active sidebar
     /// tab again toggles it; selecting another tab opens it.
     pub(crate) sidebar_open: bool,
