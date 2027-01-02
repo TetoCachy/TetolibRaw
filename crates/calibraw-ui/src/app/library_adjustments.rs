@@ -314,7 +314,7 @@ impl CalibRawApp {
         }
         if !ai_denoise_was_enabled && self.develop.exposure.ai_denoise_enabled {
             // Ask about applying the pasted AI denoise once the image is shown.
-            self.ai.denoise_resume_pending = true;
+            self.ai.denoise_resume = Some(AiJobOrigin::Restore);
         }
         if geometry_changed {
             self.develop.geometry = merged.geometry.sanitized();
@@ -751,8 +751,29 @@ impl CalibRawApp {
     pub(crate) fn can_start_library_ai_mask_refresh(&self) -> bool {
         let ready = self.ai.library_mask_refresh.is_none()
             && !self.foreground_operation_active()
-            && !self.sidecar_save_in_progress();
+            && !self.sidecar_save_in_progress()
+            // Its load would be taken for the refresh's.
+            && !self.photo_is_opening();
         ready && !self.android.picker_pending
+    }
+
+    /// Whether the open photo is the only one of `photos` and Develop shows
+    /// it, so that [`Self::refresh_open_photo_ai`] can take the place of
+    /// [`Self::start_library_ai_mask_refresh`].
+    pub(crate) fn refreshes_open_photo_alone(&self, photos: &[AiRefreshPhoto]) -> bool {
+        self.ui.active_tab == AppTab::Develop
+            && matches!(photos, [photo] if self.library_asset_is_current(&photo.asset))
+    }
+
+    /// Regenerates the AI results of the open photo where it is, which keeps
+    /// its undo history.
+    pub(crate) fn refresh_open_photo_ai(&mut self, masks_needed: bool, frame: &eframe::Frame) {
+        if masks_needed {
+            self.request_ai_update(frame);
+        }
+        if self.open_photo_ai_denoise_missing() {
+            self.ai.denoise_resume = Some(AiJobOrigin::Requested);
+        }
     }
 
     pub(crate) fn library_ai_mask_refresh_status(
@@ -797,6 +818,7 @@ impl CalibRawApp {
             );
             return;
         }
+        self.leave_develop_for_batch(true);
         let pending = photos
             .iter()
             .map(|photo| LibraryAiMaskRefreshJob {
@@ -1172,7 +1194,7 @@ impl CalibRawApp {
         self.ui.active_tab = AppTab::Library;
         // The photo left open is not loaded again when it is shown in Develop,
         // which then asks for the result it lacks.
-        self.ai.denoise_resume_pending |= self.open_photo_ai_denoise_missing();
+        self.ask_about_missing_ai_denoise();
         self.library.refresh(&self.egui_ctx);
         let summary = if cancelled {
             tr_fmt(
@@ -1369,10 +1391,7 @@ impl CalibRawApp {
             Some(RunningLibraryJob {
                 state: AdjustmentJob::AfterSaves(_),
                 ..
-            }) if !self.library.review_saves_pending()
-                && self.persistence.sidecar_in_flight.is_none()
-                && self.persistence.sidecar_pending.is_empty() =>
-            {
+            }) if !self.library.review_saves_pending() && !self.edit_saves_pending() => {
                 let Some(RunningLibraryJob {
                     job,
                     steps,

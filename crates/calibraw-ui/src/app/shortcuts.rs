@@ -99,7 +99,8 @@ impl ShortcutGroup {
 }
 
 /// Where a shortcut works. Two actions whose scopes overlap cannot share a
-/// binding.
+/// binding. The library's keys for photos also act on those selected in
+/// Develop's filmstrip, where a key that Develop has too stays Develop's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scope {
     /// Every tab.
@@ -444,8 +445,8 @@ impl ShortcutAction {
             ShortcutGroup::Zoom => Scope::Develop,
             ShortcutGroup::Brush => Scope::Brush,
             ShortcutGroup::Library => match self {
-                // In Develop they also select and delete Retouch strokes, and
-                // Select All the filmstrip's photos.
+                // In Develop they also select and delete the filmstrip's
+                // photos, or in Retouch the strokes.
                 Self::SelectAll | Self::Delete => Scope::Photos,
                 _ => Scope::Library,
             },

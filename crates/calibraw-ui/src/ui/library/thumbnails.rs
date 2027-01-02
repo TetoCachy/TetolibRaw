@@ -146,6 +146,24 @@ impl LibraryState {
         }
     }
 
+    /// Marks that the photo's thumbnail does not show the edits just saved. A
+    /// render of earlier ones stays until they render, which the library does
+    /// once shown, or goes at once when the photo is no longer `edited`.
+    pub(super) fn mark_thumbnail_outdated(&mut self, asset_id: &LibraryAssetId, edited: bool) {
+        let Some(&index) = self.entry_indices.get(asset_id) else {
+            return;
+        };
+        if edited {
+            self.entries[index].edits = if self.renders_saved_edits() {
+                ThumbnailEdits::Rendering
+            } else {
+                ThumbnailEdits::Stale
+            };
+        } else if self.entries[index].shows_render {
+            self.invalidate_adjustment_thumbnail_at(index);
+        }
+    }
+
     pub(super) fn invalidate_adjustment_thumbnail_at(&mut self, index: usize) {
         let Some(entry) = self.entries.get_mut(index) else {
             return;
@@ -160,6 +178,7 @@ impl LibraryState {
         entry.thumbnail_retry_after = None;
         entry.thumbnail_queued = false;
         entry.edits = ThumbnailEdits::Unedited;
+        entry.shows_render = false;
     }
 
     pub(super) fn install_developed_thumbnail_at(
@@ -189,6 +208,7 @@ impl LibraryState {
         self.entries[index].thumbnail_retry_after = None;
         self.entries[index].thumbnail_queued = false;
         self.entries[index].edits = ThumbnailEdits::Developed;
+        self.entries[index].shows_render = true;
     }
 
     pub(crate) fn evict_old_textures(&mut self, protected_indices: &HashSet<usize>) {
@@ -313,6 +333,7 @@ pub(super) fn new_library_entry(asset: LibraryAsset) -> LibraryEntry {
         thumbnail_queued: false,
         thumbnail_loads_received: 0,
         edits: ThumbnailEdits::Unedited,
+        shows_render: false,
         last_used: 0,
         focus: EntryFocus::default(),
     }

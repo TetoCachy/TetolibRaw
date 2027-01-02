@@ -43,16 +43,15 @@ const KEY_STEP: f32 = 0.5;
 const PAGE_STEPS: f32 = 10.0;
 
 /// Where the wheel takes the pointer on `canvas`, the part of the preview no
-/// panel covers: centred at its lower edge, or right of Compare where that
-/// floats there. `None` where it has no room.
+/// panel covers: centred at its lower edge, or right of Compare or the
+/// selection's bar where one floats there. `None` where it has no room.
 pub(in crate::ui::preview) fn crop_wheel_rect(ctx: &egui::Context, canvas: Rect) -> Option<Rect> {
     if canvas.height() < MIN_CANVAS_HEIGHTS * HEIGHT {
         return None;
     }
-    let compare = photo_control(ctx);
     // Compare floats over the photo in the overlay layouts only; a docked
     // canvas has the filmstrip toggle in its corner instead.
-    let side = if compare.is_some() {
+    let side = if photo_control(ctx).is_some() {
         OVERLAY_INSET
     } else {
         2.0 * GAP + moduwu_design::toolbar_icon_size().x
@@ -61,9 +60,9 @@ pub(in crate::ui::preview) fn crop_wheel_rect(ctx: &egui::Context, canvas: Rect)
     let right = canvas.right() - side;
     let mut middle = canvas.bottom() - GAP - HEIGHT * 0.5;
     // Side by side, Compare may be on the other view.
-    if let Some(compare) = compare.filter(|compare| canvas.contains_rect(*compare)) {
-        left = compare.right() + GAP;
-        middle = compare.center().y;
+    if let Some(control) = lower_control(ctx).filter(|control| canvas.contains_rect(*control)) {
+        left = control.right() + GAP;
+        middle = control.center().y;
     }
     let width = (right - left).min(MAX_WIDTH);
     if width < MIN_WIDTH {

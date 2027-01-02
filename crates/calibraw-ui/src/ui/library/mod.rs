@@ -61,7 +61,6 @@ pub(crate) use review::{
 };
 pub(crate) use state::{FinishedReviewSaves, ReviewSave};
 
-use actions::*;
 use adjustments::*;
 use badges::*;
 use batch_edit::{show_batch_edit_dialog, LibraryBatchEditDialog};
@@ -91,13 +90,16 @@ pub(crate) use actions::{
     apply_library_action, show_current_photo_adjustment_actions, show_library_action_overlays,
     LibraryAction,
 };
-pub(crate) use actions::{library_actions_enabled, photo_actions_menu};
+pub(crate) use actions::{
+    library_actions_enabled, photo_actions_menu, selection_bar_rect, show_selection_action_bar,
+};
 pub(crate) use adjustments::apply_imported_edit;
 pub(crate) use badges::{paint_glyph_badge, BadgeSlots, Corner, BADGE_EDGE, MIN_BADGE_TILE_WIDTH};
 pub(crate) use catalog::{paint_thumbnail_selection, thumbnail_cover_uv, thumbnail_info};
 pub(crate) use companions::{
     paint_copy_badge, paint_edit_badge, paint_format_badge, rendered_format_label, EditBadge,
 };
+pub(crate) use keys::take_photo_key;
 pub(crate) use merge::{MergeKind, MergeOutcome};
 pub(crate) use thumbnails::{load_desktop_cached_thumbnail, load_reference_preview};
 pub(crate) use tile_selection::TileSelection;
@@ -571,6 +573,9 @@ pub(crate) struct LibraryEntry {
     /// display request carries it.
     thumbnail_loads_received: u32,
     edits: ThumbnailEdits,
+    /// The thumbnail's pixels are a render of saved edits, perhaps of earlier
+    /// ones. They stay until the present edits render.
+    shows_render: bool,
     last_used: u64,
     focus: EntryFocus,
 }
@@ -849,6 +854,8 @@ struct AssetTransferCompletion {
     result: Result<String, String>,
     clear_clipboard: bool,
     remaining_clipboard: Option<ImageClipboard>,
+    /// The photo closed because its file was to move, where it is now.
+    open_photo: Option<SidecarTarget>,
 }
 
 struct ThumbnailWorker {
@@ -1191,6 +1198,8 @@ pub(crate) struct LibraryState {
     /// again until CalibRaw quits.
     chosen_copy_selection: Option<crate::sidecar::EditSelection>,
     asset_transfer: Option<FileAction<AssetTransferCompletion>>,
+    /// See [`AssetTransferCompletion::open_photo`]; the app opens it again.
+    moved_open_photo: Option<SidecarTarget>,
     merge: Option<merge::MergeTask>,
     merge_dialog: Option<merge::MergeDialog>,
     /// By merge, the choices last confirmed or left in its dialog.

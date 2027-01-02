@@ -184,6 +184,28 @@ pub(crate) fn photo_control(ctx: &egui::Context) -> Option<Rect> {
     ctx.data(|data| data.get_temp(photo_control_id()))
 }
 
+fn selection_bar_rect_id() -> egui::Id {
+    egui::Id::new("develop-selection-bar-rect")
+}
+
+/// Records the bar of actions for the photos selected in the filmstrip, over
+/// the bottom of the docked canvas, or that none shows.
+pub(crate) fn remember_selection_bar(ctx: &egui::Context, rect: Option<Rect>) {
+    ctx.data_mut(|data| {
+        if let Some(rect) = rect {
+            data.insert_temp(selection_bar_rect_id(), rect);
+        } else {
+            data.remove::<Rect>(selection_bar_rect_id());
+        }
+    });
+}
+
+/// What covers the bottom of the exposed canvas, as last placed: Compare in
+/// the overlay layouts, the selection's bar in the docked one.
+pub(crate) fn lower_control(ctx: &egui::Context) -> Option<Rect> {
+    photo_control(ctx).or_else(|| ctx.data(|data| data.get_temp(selection_bar_rect_id())))
+}
+
 fn mask_list_rect_id() -> egui::Id {
     egui::Id::new("develop-mask-list-rect")
 }
@@ -256,7 +278,7 @@ pub(crate) fn tool_pill(ctx: &egui::Context) -> Option<Rect> {
 
 pub(super) fn photo_control_contains(ctx: &egui::Context, point: Pos2) -> bool {
     [
-        photo_control(ctx),
+        lower_control(ctx),
         mask_list_rect(ctx),
         ai_update_button(ctx).map(|button| button.shown),
         tool_pill(ctx),

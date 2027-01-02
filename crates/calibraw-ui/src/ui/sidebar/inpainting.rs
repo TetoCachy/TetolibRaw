@@ -144,7 +144,7 @@ impl Sidebar {
             size,
         );
         if let Some(control) =
-            crate::ui::preview::photo_control(ctx).filter(|control| control.intersects(rect))
+            crate::ui::preview::lower_control(ctx).filter(|control| control.intersects(rect))
         {
             rect = rect.translate(egui::vec2(0.0, control.top() - PILL_GAP - rect.bottom()));
         }

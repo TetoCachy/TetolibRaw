@@ -56,8 +56,8 @@ fn apply_rendered_thumbnail_limit(active_workers: usize) {
     );
 }
 
-/// A photo's place in the grid's order, noted before a review change, which
-/// can re-sort the photos or hide them behind a filter.
+/// A photo's place in the grid's order, noted before photos change their
+/// review, which can re-sort them or hide them behind a filter, or go.
 pub(crate) struct PhotoPlace {
     photo: LibraryAssetId,
     /// Whether the filters show the photo. Hidden, it still has the place it
@@ -78,6 +78,17 @@ impl PhotoPlace {
         } else {
             self.previous.first()
         }
+    }
+
+    /// The nearest photo that is not one of those that change, which `changes`
+    /// tells again, rather one after this one.
+    pub(crate) fn nearest_staying(
+        &self,
+        changes: impl Fn(&LibraryAsset) -> bool,
+    ) -> Option<&LibraryAsset> {
+        [&self.next, &self.previous]
+            .into_iter()
+            .find_map(|photos| photos.last().filter(|photo| !changes(photo)))
     }
 }
 
@@ -233,6 +244,7 @@ impl LibraryState {
             adjustment_clipboard: None,
             chosen_copy_selection: None,
             asset_transfer: None,
+            moved_open_photo: None,
             merge: None,
             merge_dialog: None,
             merge_choices: HashMap::new(),
@@ -267,6 +279,11 @@ impl LibraryState {
     pub(super) fn report(&mut self, status: impl Into<String>) {
         self.status = status.into();
         self.reported.push(self.status.clone());
+    }
+
+    /// The photo closed because a paste moved its file, where it is now.
+    pub(crate) fn take_moved_open_photo(&mut self) -> Option<SidecarTarget> {
+        self.moved_open_photo.take()
     }
 
     pub(crate) fn take_reported(&mut self) -> Vec<String> {
@@ -444,12 +461,12 @@ impl LibraryState {
         names.into_iter().cloned().collect()
     }
 
-    /// Where `photo` is in the grid's order, before the review of the
-    /// `changing` photos changes; `None` when the library does not have it.
+    /// Where `photo` is in the grid's order, before the photos change that
+    /// `changes` tells; `None` when the library does not have it.
     pub(crate) fn place_of(
         &self,
         photo: &LibraryAssetId,
-        changing: &[LibraryAsset],
+        changes: impl Fn(&LibraryAsset) -> bool,
     ) -> Option<PhotoPlace> {
         let index = self.filmstrip_index(photo)?;
         let visible = self.visible_entry_indices();
@@ -457,13 +474,12 @@ impl LibraryState {
             Ok(position) => (position, position + 1),
             Err(position) => (position, position),
         };
-        let changing: HashSet<_> = changing.iter().map(|asset| &asset.id).collect();
         let nearest = |photos: &mut dyn Iterator<Item = &usize>| {
             let mut nearest = Vec::new();
             for &index in photos {
                 let asset = &self.entries[index].asset;
                 nearest.push(asset.clone());
-                if !changing.contains(&asset.id) {
+                if !changes(asset) {
                     break;
                 }
             }
@@ -832,6 +848,7 @@ impl LibraryState {
             entry.thumbnail_queued = false;
             entry.thumbnail_loads_received = 0;
             entry.edits = ThumbnailEdits::Unedited;
+            entry.shows_render = false;
             entry.last_used = 0;
         }
         self.forget_focus();

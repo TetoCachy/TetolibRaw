@@ -71,7 +71,7 @@ impl CalibRawApp {
             .neighbour_prefetch
             .origin
             .replace(current.clone());
-        let Some(place) = self.library.place_of(&current, &[]) else {
+        let Some(place) = self.library.place_of(&current, |_| false) else {
             return;
         };
         // A photo the filters hid by its new review, which can also have sorted

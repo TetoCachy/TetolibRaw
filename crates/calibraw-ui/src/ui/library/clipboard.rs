@@ -1,3 +1,4 @@
+use super::actions::save_open_photo_among;
 use super::*;
 use crate::i18n::{tr, tr_fmt};
 use crate::photo_label::photo_name;
@@ -106,9 +107,11 @@ fn with_each_moved_file_once(mut clipboard: ImageClipboard) -> ImageClipboard {
 
 /// Copied photos become new photos, each with the edits it was copied with.
 /// The photos left when `steps` are cancelled stay on the clipboard.
+/// `open_photo` was closed for the move of its file.
 fn run_image_paste(
     clipboard: ImageClipboard,
     destination: LibraryTransferDestination,
+    mut open_photo: Option<SidecarTarget>,
     platform: &dyn Platform,
     steps: &JobSteps,
 ) -> AssetTransferCompletion {
@@ -128,20 +131,26 @@ fn run_image_paste(
         let result = copy_asset_to_destination(&asset, &destination, moves, platform, steps)
             .and_then(|imported| {
                 if !moves {
-                    return Ok(());
+                    return Ok(None);
                 }
                 if let Err(error) = remove_moved_photo(&asset) {
                     rollback_imported_library_asset(imported, platform);
                     Err(error)
                 } else {
-                    Ok(())
+                    Ok(Some(imported))
                 }
             });
 
         match result {
-            Ok(()) => {
+            Ok(moved) => {
                 completed += 1;
                 remaining.retain(|candidate| candidate.id != asset.id);
+                let open = open_photo
+                    .as_mut()
+                    .filter(|open| open.same_file(&asset.locator));
+                if let (Some(open), Some(ImportedLibraryAsset::Desktop(path))) = (open, moved) {
+                    *open = SidecarTarget::Desktop(PhotoFile::new(path, open.copy()));
+                }
             }
             // Left undone like the photos after it.
             Err(_) if steps.cancelled() => {}
@@ -169,6 +178,7 @@ fn run_image_paste(
         result,
         clear_clipboard: moves && remaining_clipboard.is_none(),
         remaining_clipboard,
+        open_photo,
     }
 }
 
@@ -215,6 +225,7 @@ fn run_duplicate_assets(
         result,
         clear_clipboard: false,
         remaining_clipboard: None,
+        open_photo: None,
     }
 }
 
@@ -241,6 +252,8 @@ pub(super) fn start_duplicate_assets(
     } else {
         tr_fmt("Duplicating {total} selected images…", &[("total", &total)])
     };
+    save_open_photo_among(app, &assets);
+    let saved = app.edit_saves_written();
     let platform = Arc::clone(&app.library.platform);
     let action = FileAction::start(
         context,
@@ -248,7 +261,10 @@ pub(super) fn start_duplicate_assets(
         tr("Duplicate"),
         status.clone(),
         total,
-        move |steps| run_duplicate_assets(assets, &*platform, steps),
+        move |steps| {
+            let _ = saved.recv();
+            run_duplicate_assets(assets, &*platform, steps)
+        },
     );
     match action {
         Ok(action) => {
@@ -260,6 +276,26 @@ pub(super) fn start_duplicate_assets(
             &[("error", &error)],
         )),
     }
+}
+
+/// Closes the open photo when pasting `clipboard` moves its file, whose edits
+/// would be saved at the old place otherwise. Returns which version it was; it
+/// opens again at the new place ([`AssetTransferCompletion::open_photo`]).
+fn close_for_move(
+    app: &mut CalibRawApp,
+    clipboard: &ImageClipboard,
+    destination: &LibraryTransferDestination,
+) -> Option<SidecarTarget> {
+    if clipboard.mode != ImageClipboardMode::Cut {
+        return None;
+    }
+    let open = clipboard
+        .assets
+        .iter()
+        .filter(|asset| !asset_is_at_destination(asset, destination))
+        .find_map(|asset| app.open_version_of(&asset.locator))?;
+    app.close_open_photo();
+    Some(open)
 }
 
 pub(super) fn start_image_clipboard_paste(
@@ -281,6 +317,11 @@ pub(super) fn start_image_clipboard_paste(
         &[("paste_label", &clipboard.paste_label())],
     );
     let clipboard = with_each_moved_file_once(clipboard);
+    app.settle_library_review_saves();
+    save_open_photo_among(app, &clipboard.assets);
+    let open = close_for_move(app, &clipboard, &destination);
+    let closed = open.clone();
+    let saved = app.edit_saves_written();
     let platform = Arc::clone(&app.library.platform);
     let action = FileAction::start(
         context,
@@ -288,16 +329,22 @@ pub(super) fn start_image_clipboard_paste(
         tr("Paste"),
         status.clone(),
         clipboard.assets.len(),
-        move |steps| run_image_paste(clipboard, destination, &*platform, steps),
+        move |steps| {
+            let _ = saved.recv();
+            run_image_paste(clipboard, destination, open, &*platform, steps)
+        },
     );
     match action {
         Ok(action) => {
             app.library.asset_transfer = Some(action);
             app.library.status = status;
         }
-        Err(error) => app.library.report(tr_fmt(
-            "Could not start Library paste: {error}",
-            &[("error", &error)],
-        )),
+        Err(error) => {
+            app.library.moved_open_photo = closed;
+            app.library.report(tr_fmt(
+                "Could not start Library paste: {error}",
+                &[("error", &error)],
+            ));
+        }
     }
 }

@@ -100,6 +100,9 @@ pub(crate) struct PersistenceState {
     pub(crate) sidecar_saved_revision: Option<u64>,
     pub(crate) sidecar_failed_revision: Option<u64>,
     pub(crate) sidecar_pending: VecDeque<SidecarSaveRequest>,
+    /// Dropped once no edit save is left, which workers wait for
+    /// (`CalibRawApp::edit_saves_written`).
+    pub(crate) save_waiters: Vec<mpsc::Sender<()>>,
     pub(crate) sidecar_in_flight: Option<SidecarSaveJob>,
     pub(crate) sidecar_receiver: Option<mpsc::Receiver<SidecarSaveEvent>>,
     pub(crate) sidecar_save_error_dialog: Option<String>,

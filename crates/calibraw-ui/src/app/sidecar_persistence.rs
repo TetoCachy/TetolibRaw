@@ -360,6 +360,22 @@ impl CalibRawApp {
                 .any(|request| request.generation == self.persistence.document_generation)
     }
 
+    /// Whether edits wait to be saved or are being saved, also those of photos
+    /// that were open before.
+    pub(in crate::app) fn edit_saves_pending(&self) -> bool {
+        self.persistence.sidecar_in_flight.is_some() || !self.persistence.sidecar_pending.is_empty()
+    }
+
+    /// For a worker that reads sidecars: receiving from it ends, with an error,
+    /// once the edit saves queued so far are written.
+    pub(crate) fn edit_saves_written(&mut self) -> mpsc::Receiver<()> {
+        let (waiter, written) = mpsc::channel();
+        if self.edit_saves_pending() {
+            self.persistence.save_waiters.push(waiter);
+        }
+        written
+    }
+
     pub(crate) fn save_edits_now(&mut self) {
         if !self.can_save_edits() {
             return;
@@ -469,6 +485,13 @@ impl CalibRawApp {
     }
 
     pub(super) fn poll_sidecar_save(&mut self) {
+        self.receive_sidecar_save();
+        if !self.edit_saves_pending() {
+            self.persistence.save_waiters.clear();
+        }
+    }
+
+    fn receive_sidecar_save(&mut self) {
         let received = self
             .persistence
             .sidecar_receiver
@@ -609,9 +632,7 @@ impl CalibRawApp {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             self.start_next_sidecar_save();
-            if self.persistence.sidecar_in_flight.is_none()
-                && self.persistence.sidecar_pending.is_empty()
-            {
+            if !self.edit_saves_pending() {
                 break;
             }
             let Some(receiver) = self.persistence.sidecar_receiver.as_ref() else {
@@ -640,9 +661,7 @@ impl CalibRawApp {
                 Err(mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
-        if self.persistence.sidecar_in_flight.is_some()
-            || !self.persistence.sidecar_pending.is_empty()
-        {
+        if self.edit_saves_pending() {
             let revision = self
                 .persistence
                 .sidecar_in_flight

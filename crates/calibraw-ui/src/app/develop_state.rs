@@ -1019,6 +1019,10 @@ pub(crate) struct DevelopUiState {
     pub(crate) loading_thumbnail: DevelopLoadingThumbnailState,
     pub(crate) filmstrip_open: bool,
     pub(crate) filmstrip_scroll: crate::ui::develop::FilmstripScroll,
+    /// The photo Develop showed, and its zoom and position, when a batch job
+    /// that opens photos of its own started from it; it opens again once the
+    /// job has ended.
+    pub(crate) photo_after_batch: Option<(SidecarTarget, Option<KeptView>)>,
     /// Whether the Develop tool surface is shown. Selecting the active sidebar
     /// tab again toggles it; selecting another tab opens it.
     pub(crate) sidebar_open: bool,

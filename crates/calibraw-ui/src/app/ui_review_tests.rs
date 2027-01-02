@@ -257,6 +257,9 @@ enum Setup {
     FilmstripSearch(&'static str),
     /// The open photo selected in the filmstrip, and another one by a tap.
     FilmstripSelecting,
+    /// Another photo than the open one selected in the filmstrip, and the
+    /// selection bar's More tapped open.
+    FilmstripPhotoMenu,
     /// The populated library's Sort & filter menu tapped open on Color label.
     LibraryFilter,
     /// A labelled library photo's menu, opened by a secondary click, or on a
@@ -450,7 +453,7 @@ const fn case(name: &'static str, tab: AppTab, sidebar: SidebarTab) -> Case {
 
 /// Cases run in this order for each theme and size, so the cases that
 /// populate the library come last and the earlier ones see an empty one.
-const CASES: [Case; 146] = [
+const CASES: [Case; 147] = [
     case("presets-populated", AppTab::Develop, SidebarTab::Presets),
     Case {
         setup: Setup::PresetsEmpty,
@@ -837,6 +840,15 @@ const CASES: [Case; 146] = [
         setup: Setup::FilmstripSelecting,
         ..case(
             "filmstrip-selecting",
+            AppTab::Develop,
+            SidebarTab::Adjustments,
+        )
+    },
+    Case {
+        document: Document::LandscapeEdited,
+        setup: Setup::FilmstripPhotoMenu,
+        ..case(
+            "filmstrip-photo-menu",
             AppTab::Develop,
             SidebarTab::Adjustments,
         )
@@ -1281,7 +1293,10 @@ impl Case {
         };
         guide
             && match self.setup {
-                Setup::PopulatedLibrary | Setup::FilmstripSearch(_) | Setup::FilmstripSelecting => {
+                Setup::PopulatedLibrary
+                | Setup::FilmstripSearch(_)
+                | Setup::FilmstripSelecting
+                | Setup::FilmstripPhotoMenu => {
                     self.tab == AppTab::Library
                         || crate::ui::layout::DevelopArrangement::of(
                             caps,
@@ -1293,8 +1308,8 @@ impl Case {
                 Setup::LibraryPhotoMenu | Setup::LibrarySelectByList | Setup::LibraryBatchEdit => {
                     true
                 }
-                // The selection's bar does not fit beside Folders in the
-                // narrowest desktop window.
+                // Beside Folders in the narrowest desktop window the
+                // selection's bar leaves Merge to More.
                 Setup::LibraryMergeMenu | Setup::LibraryMerge => {
                     caps.is_mobile() || size[0] >= size[1]
                 }
@@ -2060,6 +2075,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     Setup::PopulatedLibrary
                     | Setup::FilmstripSearch(_)
                     | Setup::FilmstripSelecting
+                    | Setup::FilmstripPhotoMenu
                     | Setup::LibraryFilter
                     | Setup::LibraryPhotoMenu
                     | Setup::LibrarySelecting
@@ -2157,8 +2173,13 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             app.library.show_saved_review(&asset.id, review);
                             app.library.show_saved_edit_state(&asset.id, edited);
                         }
-                        if case.setup == Setup::FilmstripSelecting {
-                            LIBRARY_PHOTOS[OPEN_LIBRARY_PHOTO]
+                        let selected = match case.setup {
+                            Setup::FilmstripSelecting => Some(OPEN_LIBRARY_PHOTO),
+                            Setup::FilmstripPhotoMenu => Some(OPEN_LIBRARY_PHOTO - 1),
+                            _ => None,
+                        };
+                        if let Some(selected) = selected {
+                            LIBRARY_PHOTOS[selected]
                                 .0
                                 .clone_into(app.library.search_query_mut());
                             app.library.select_search_matches();
@@ -2522,7 +2543,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                     Setup::LibrarySelectByList => SETTLE_FRAMES + 6,
                     Setup::FilmstripSelecting => SETTLE_FRAMES + 3,
                     Setup::PanelMenu | Setup::MaskMenu | Setup::ExportProgress => SETTLE_FRAMES + 3,
-                    Setup::LibraryPhotoMenu => SETTLE_FRAMES + 5,
+                    Setup::LibraryPhotoMenu | Setup::FilmstripPhotoMenu => SETTLE_FRAMES + 5,
                     // On a phone the dialog opens in frame 13.
                     Setup::LibraryMergeMenu | Setup::LibraryMerge => SETTLE_FRAMES + 12,
                     // The menu opens in frame 4 and Color label is tapped in
@@ -2648,6 +2669,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         | Setup::LibraryPhotoMenu
                         | Setup::LibraryMergeMenu
                         | Setup::LibraryMerge
+                        | Setup::FilmstripPhotoMenu
                 );
                 // So do the export indicator, the Brand list and the tutorial
                 // and popup cases.
@@ -3032,7 +3054,16 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             tap(labelled_widget(accessible.as_ref(), photo, screen, false)
                                 .unwrap_or_else(|| panic!("{name}: {photo} in the filmstrip")))
                         }
-                        (Setup::FilmstripSelecting, 4) => vec![egui::Event::PointerGone],
+                        (Setup::FilmstripSelecting | Setup::FilmstripPhotoMenu, 4) => {
+                            vec![egui::Event::PointerGone]
+                        }
+                        // The bar's More has a label where it fits.
+                        (Setup::FilmstripPhotoMenu, 3) => {
+                            let more = ["More", "More selection actions"]
+                                .into_iter()
+                                .find_map(|label| named_widget(accessible.as_ref(), tr(label)));
+                            tap(more.unwrap_or_else(|| panic!("{name}: More in the selection bar")))
+                        }
                         (
                             Setup::PanelMenu
                             | Setup::MaskMenu
@@ -3226,8 +3257,8 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         );
                     }
                     // The menu shows its export row, a photo's and the
-                    // filter their color labels, and the merges their last
-                    // one, which can be chosen.
+                    // filter their color labels, the merges their last one
+                    // and the filmstrip's bar Compare, which can be chosen.
                     if menu_case && settle_frame == settle_frames - 1 {
                         let row = match case.setup {
                             Setup::LibraryFilter if !tall => tr("Rating"),
@@ -3235,6 +3266,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                             Setup::LibraryPhotoMenu | Setup::LibraryFilter => tr("Green"),
                             Setup::LibraryMergeMenu => tr("Burst denoise"),
                             Setup::LibraryMerge => tr("Light trails"),
+                            Setup::FilmstripPhotoMenu => tr("Compare with this photo"),
                             _ => tr("Export masks…"),
                         };
                         assert!(
@@ -3406,6 +3438,7 @@ fn capture_review(root: &Path, output_dir: &Path) {
                         | Setup::LibraryMergeMenu
                         | Setup::LibraryMerge
                         | Setup::FilmstripSelecting
+                        | Setup::FilmstripPhotoMenu
                 ) {
                     app.library.clear_selection();
                 }

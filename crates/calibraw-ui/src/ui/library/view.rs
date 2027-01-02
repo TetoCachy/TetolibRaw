@@ -143,7 +143,7 @@ impl Library {
             show_quick_preview(ui, app, visible, &mut open_asset, &mut library_action);
             app.library.request_focus_work(ui.ctx());
             if let Some(action) = library_action {
-                apply_library_action(ui, app, frame, action);
+                apply_library_action(ui.ctx(), app, frame, action);
             }
             sources::show_page_dialogs(ui, app);
             show_library_action_overlays(ui, app, frame);
@@ -259,10 +259,13 @@ impl Library {
 
         app.library.request_focus_work(ui.ctx());
 
-        show_library_selection_action_bar(ui, app, &mut library_action);
+        if app.library.is_selecting() {
+            let action = show_selection_action_bar(ui.ctx(), app, ui.max_rect(), |_, _, _| {});
+            library_action = action.or(library_action);
+        }
 
         if let Some(action) = library_action {
-            apply_library_action(ui, app, frame, action);
+            apply_library_action(ui.ctx(), app, frame, action);
         }
 
         sources::show_page_dialogs(ui, app);

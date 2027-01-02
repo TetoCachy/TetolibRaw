@@ -2,8 +2,8 @@ use super::*;
 use crate::i18n::{tr, tr_fmt};
 
 use crate::app::{
-    AiRefreshPhoto, EditTransfer, EditTransferOrigin, ErrorKind, LibraryEditTransferOutcome,
-    PresetAmount,
+    AiRefreshPhoto, AppTab, EditTransfer, EditTransferOrigin, ErrorKind,
+    LibraryEditTransferOutcome, PresetAmount,
 };
 use crate::photo_label::photo_name;
 use crate::sidecar::{AdjustmentPasteMode, BatchAiDenoise, BatchEdit};
@@ -190,7 +190,7 @@ pub(super) fn start_transfer(
 }
 
 /// [`start_transfer`], after which `closed`, a photo closed for an action
-/// before it, opens again.
+/// before it, opens again. So does one of `assets` that is still opening.
 pub(super) fn start_transfer_then_open(
     app: &mut CalibRawApp,
     mut assets: Vec<LibraryAsset>,
@@ -203,6 +203,7 @@ pub(super) fn start_transfer_then_open(
         .iter()
         .position(|asset| app.library_asset_is_current(asset))
         .map(|index| assets.remove(index));
+    let closed = closed.or_else(|| stop_opening_among(app, &assets));
     let mut files = app.library_edit_reader(&[]);
     let work = move |steps: &JobSteps| {
         let outcome = files.transfer(assets, transfer.transfer(), steps);
@@ -217,12 +218,12 @@ pub(super) fn start_transfer_then_open(
                 let undone = outcome.completed + outcome.failures.len() < total;
                 note_cancelled(&mut outcome.failures, undone);
             } else if let Some(asset) = current {
+                let origin = match app.ui.active_tab {
+                    AppTab::Develop => EditTransferOrigin::Develop,
+                    AppTab::Library | AppTab::Settings => EditTransferOrigin::Library,
+                };
                 let result = if app.library_asset_is_current(&asset) {
-                    app.apply_edit_transfer_to_current(
-                        transfer.transfer(),
-                        EditTransferOrigin::Library,
-                        frame,
-                    )
+                    app.apply_edit_transfer_to_current(transfer.transfer(), origin, frame)
                 } else {
                     Err(tr("The destination image is not loaded.").to_owned())
                 };
@@ -230,6 +231,8 @@ pub(super) fn start_transfer_then_open(
                     Ok(masks_needed) => {
                         outcome.completed += 1;
                         if masks_needed || app.open_photo_ai_denoise_missing() {
+                            // The refresh asks about its AI denoise too.
+                            app.forget_missing_ai_denoise();
                             outcome.ai_refresh.push(AiRefreshPhoto {
                                 asset,
                                 masks_needed,
@@ -249,6 +252,13 @@ pub(super) fn start_transfer_then_open(
     app.queue_library_steps(LibraryJob::Adjust, frame, total, work, finish);
 }
 
+/// Stops opening a photo of `assets` whose saved edits are about to change:
+/// it would show those it has read already, and save them over the new ones.
+/// Returns it, to open it again afterwards.
+fn stop_opening_among(app: &mut CalibRawApp, assets: &[LibraryAsset]) -> Option<SidecarTarget> {
+    app.stop_opening(|opening| assets.iter().any(|asset| asset.locator == *opening))
+}
+
 pub(super) fn reset_adjustments(
     app: &mut CalibRawApp,
     assets: Vec<LibraryAsset>,
@@ -264,6 +274,10 @@ pub(super) fn reset_adjustments(
         // starts once the writer has finished, even on a slow provider.
         app.detach_open_photo();
     }
+    let reopen = current
+        .as_ref()
+        .map(|asset| asset.locator.clone())
+        .or_else(|| stop_opening_among(app, &assets));
     let camera_match = app.camera_match_enabled();
     let platform = Arc::clone(&app.platform);
     let total = assets.len();
@@ -296,11 +310,9 @@ pub(super) fn reset_adjustments(
             }
             let undone = cleared.len() + failures.len() < total;
             note_cancelled(&mut failures, undone);
-            // Restore the editor's save target, including after a failed
-            // provider write or a cancel before its turn.
-            (changed, failures, cleared, current)
+            (changed, failures, cleared)
         },
-        move |app, frame, ctx, (changed, failures, cleared, reopen)| {
+        move |app, frame, ctx, (changed, failures, cleared)| {
             let count = cleared.len();
             for asset in cleared {
                 app.library
@@ -310,8 +322,10 @@ pub(super) fn reset_adjustments(
             app.library.refresh(ctx);
             app.library
                 .report(reset_status(total, count, changed, &failures));
-            if let Some(asset) = reopen {
-                app.reload_library_photo(asset.locator, crate::app::ReloadAfter::Reset, frame);
+            // Restore the editor's save target, including after a failed
+            // provider write or a cancel before its turn.
+            if let Some(photo) = reopen {
+                app.reload_library_photo(photo, crate::app::ReloadAfter::Reset, frame);
             }
         },
     );
@@ -389,6 +403,7 @@ fn restore_imported_edit(
         // adjustments does.
         app.detach_open_photo();
     }
+    let reopens = current || stop_opening_among(app, std::slice::from_ref(&asset)).is_some();
     let start = sidecar.start.map_or(
         crate::sidecar::SidecarStart::Keep,
         crate::sidecar::SidecarStart::Set,
@@ -427,7 +442,7 @@ fn restore_imported_edit(
                 ),
             }
             // Restore the editor's save target, including after a failed write.
-            if current {
+            if reopens {
                 app.reload_library_photo(asset.locator, crate::app::ReloadAfter::EditImport, frame);
             }
         },
@@ -585,6 +600,7 @@ fn finish_library_edit_transfer(
     } = outcome;
     for (id, edited) in saved {
         app.library.show_saved_edit_state(&id, edited);
+        app.library.mark_thumbnail_outdated(&id, edited);
     }
     app.library.clear_selection();
     app.library.refresh(context);

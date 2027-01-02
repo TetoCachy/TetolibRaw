@@ -4,6 +4,7 @@
 //! new wait starts with the tip after the last one shown.
 
 use super::*;
+use crate::ui::layout::DevelopArrangement;
 use crate::ui::progress_tips::{ProgressTipView, TipDevice, PROGRESS_TIPS};
 
 /// Seconds each tip shows before the next.
@@ -36,14 +37,18 @@ impl Default for ProgressTipTurns {
 }
 
 impl ProgressTipTurns {
-    /// The index of the tip to show at egui time `now`, moving to the next
-    /// once the current one has shown for [`PROGRESS_TIP_SECONDS`].
-    fn current(&mut self, now: f64) -> usize {
+    /// The index of the tip to show on `device` at egui time `now`, moving to
+    /// the next once the current one has shown for [`PROGRESS_TIP_SECONDS`].
+    fn current(&mut self, now: f64, device: TipDevice) -> usize {
         self.shown_this_frame = true;
         match self.showing {
             Some((index, since)) if now - since < PROGRESS_TIP_SECONDS => index,
             _ => {
-                let index = self.next % PROGRESS_TIPS.len();
+                let count = PROGRESS_TIPS.len();
+                let index = (self.next..self.next + count)
+                    .map(|index| index % count)
+                    .find(|&index| PROGRESS_TIPS[index].shows_on(device))
+                    .unwrap_or_default();
                 self.next = (index + 1) % PROGRESS_TIPS.len();
                 self.showing = Some((index, now));
                 index
@@ -55,13 +60,16 @@ impl ProgressTipTurns {
 impl CalibRawApp {
     /// The tip for a progress view drawn this frame.
     pub(crate) fn progress_tip(&mut self, ctx: &egui::Context) -> ProgressTipView {
-        let index = self.ui.progress_tips.current(ctx.input(|input| input.time));
+        let device = TipDevice {
+            touch: moduwu_design::Metrics::of(ctx).touch_layout,
+            folders: self.caps().has_folders(),
+            filmstrip: DevelopArrangement::can_dock(self.caps(), ctx),
+        };
+        let now = ctx.input(|input| input.time);
+        let index = self.ui.progress_tips.current(now, device);
         ProgressTipView {
             tip: &PROGRESS_TIPS[index],
-            device: TipDevice {
-                touch: moduwu_design::Metrics::of(ctx).touch_layout,
-                folders: self.caps().has_folders(),
-            },
+            device,
         }
     }
 

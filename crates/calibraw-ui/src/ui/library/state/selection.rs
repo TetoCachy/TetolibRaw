@@ -91,6 +91,21 @@ impl LibraryState {
             .collect()
     }
 
+    /// The reviews of the selected photos, in no order.
+    pub(in crate::ui::library) fn selected_reviews(
+        &self,
+    ) -> impl Iterator<Item = crate::sidecar::PhotoReview> + '_ {
+        let photos = self
+            .selection
+            .selecting()
+            .map(|selecting| &selecting.photos);
+        photos
+            .into_iter()
+            .flatten()
+            .filter_map(|photo| self.entry_indices.get(photo))
+            .map(|&index| self.entries[index].review())
+    }
+
     /// What keys apply to: the selection while selecting, otherwise the
     /// active photo the grid shows.
     pub(in crate::ui::library) fn target_assets(&self, visible: &[usize]) -> Vec<LibraryAsset> {
@@ -182,7 +197,11 @@ impl LibraryState {
             .selecting()
             .and_then(|selecting| selecting.end.as_ref())
             .or(open)?;
-        let end = self.place_of(end, &[])?.neighbour(forward)?.id.clone();
+        let end = self
+            .place_of(end, |_| false)?
+            .neighbour(forward)?
+            .id
+            .clone();
         self.select_range_to(&end, open, &self.visible_entry_indices());
         Some(end)
     }

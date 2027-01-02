@@ -4,7 +4,7 @@ use crate::export_folders::PublishedExportLocation;
 use crate::i18n::{tr, tr_fmt};
 use crate::photo_label::photo_name;
 use crate::pipeline::{FilmSource, FilmStock};
-use crate::ui::develop::review_then_move_on;
+use crate::ui::develop::{open_library_asset, review_then_move_on};
 use crate::ui::guide::{anchors, Anchor};
 use egui_phosphor::bold;
 use moduwu_design::{ButtonKind, Icon, MenuItem};
@@ -74,7 +74,8 @@ pub(crate) fn photo_actions_menu(
     );
     let review = ui
         .add_enabled_ui(enabled, |ui| {
-            super::review::menu_review_row(ui, "photo-menu-review", shared_review(assets))
+            let reviews = assets.iter().map(|asset| asset.metadata.review);
+            super::review::menu_review_row(ui, "photo-menu-review", shared_review(reviews))
         })
         .inner;
     if let Some(change) = review {
@@ -296,7 +297,7 @@ pub(crate) fn show_current_photo_adjustment_actions(
     let enabled =
         asset.is_some() && library_actions_enabled(app) && !app.foreground_operation_active();
     if let Some(action) = adjustment_actions_menu(ui, app, asset.as_slice(), enabled) {
-        apply_library_action(ui, app, frame, action);
+        apply_library_action(ui.ctx(), app, frame, action);
     }
 }
 
@@ -403,7 +404,7 @@ fn file_menu(
 }
 
 pub(crate) fn apply_library_action(
-    ui: &mut Ui,
+    ctx: &egui::Context,
     app: &mut CalibRawApp,
     frame: &eframe::Frame,
     action: LibraryAction,
@@ -444,7 +445,7 @@ pub(crate) fn apply_library_action(
                 return;
             }
             if app.ui.active_tab == AppTab::Develop {
-                review_then_move_on(ui.ctx(), app, assets, false, frame, |app, assets| {
+                review_then_move_on(ctx, app, assets, false, frame, |app, assets| {
                     app.review_photos(assets, change);
                     true
                 });
@@ -464,6 +465,7 @@ pub(crate) fn apply_library_action(
             }
         }
         LibraryAction::EditIn(asset, target) => {
+            save_open_photo_among(app, std::slice::from_ref(&asset));
             if let SidecarTarget::Desktop(photo) = asset.locator {
                 app.edit_library_photo_in(frame, photo, target);
             }
@@ -489,7 +491,7 @@ pub(crate) fn apply_library_action(
             set_library_clipboard(app, ImageClipboardMode::Cut, assets);
         }
         LibraryAction::PasteIntoAssetFolder(asset) => match duplicate_destination(&asset) {
-            Ok(destination) => start_image_clipboard_paste(app, destination, ui.ctx()),
+            Ok(destination) => start_image_clipboard_paste(app, destination, ctx),
             Err(error) => app.library.report(tr_fmt(
                 "Could not determine paste folder: {error}",
                 &[("error", &error)],
@@ -497,7 +499,7 @@ pub(crate) fn apply_library_action(
         },
         LibraryAction::Duplicate(assets) => {
             app.library.clear_selection();
-            start_duplicate_assets(app, &assets, ui.ctx());
+            start_duplicate_assets(app, &assets, ctx);
         }
         LibraryAction::CreateVirtualCopy(assets) => create_virtual_copies(app, assets),
         LibraryAction::Rename(asset) => {
@@ -542,15 +544,21 @@ fn apply_preset_menu(ui: &mut Ui, app: &CalibRawApp, enabled: bool) -> Option<Pa
     .inner
 }
 
-/// Adds a virtual copy of each of `assets` on a worker, once the edits of the
-/// open photo are saved.
-fn create_virtual_copies(app: &mut CalibRawApp, assets: Vec<LibraryAsset>) {
+/// Saves what the open photo, if it is among `assets`, has not saved yet, for
+/// an action that reads its saved edits once that is written.
+pub(super) fn save_open_photo_among(app: &mut CalibRawApp, assets: &[LibraryAsset]) {
     if assets
         .iter()
         .any(|asset| app.library_asset_is_current(asset))
     {
         app.save_open_photo();
     }
+}
+
+/// Adds a virtual copy of each of `assets` on a worker, once the edits of the
+/// open photo are saved.
+fn create_virtual_copies(app: &mut CalibRawApp, assets: Vec<LibraryAsset>) {
+    save_open_photo_among(app, &assets);
     let platform = Arc::clone(&app.library.platform);
     let total = assets.len();
     app.start_library_steps(
@@ -613,6 +621,7 @@ fn delete_library_assets(
     deletion: Deletion,
     report: impl FnOnce(&mut CalibRawApp, &egui::Context, Vec<DeletedAsset>) + Send + 'static,
 ) {
+    let neighbour = neighbour_kept(app, &assets);
     let open = assets
         .iter()
         .enumerate()
@@ -634,10 +643,18 @@ fn delete_library_assets(
         move |app, frame, ctx, results| {
             if let Some((index, photo)) = open {
                 match results.get(index) {
-                    Some((_, Ok(()))) if app.caps().has_folders() => {
-                        app.develop.current_path = None;
+                    Some((_, Ok(()))) => {
+                        if let Some(asset) = neighbour {
+                            open_library_asset(ctx, app, asset, frame);
+                        }
+                        // Nobody goes on editing a photo that is gone.
+                        if !app.photo_is_opening() {
+                            app.close_open_photo();
+                            if app.ui.active_tab == AppTab::Develop {
+                                app.activate_tab(AppTab::Library);
+                            }
+                        }
                     }
-                    Some((_, Ok(()))) => {}
                     // One the trash refused closes again if the person then
                     // has it deleted without the trash.
                     Some((_, Err(_))) | None => app.reopen_photo(photo, frame),
@@ -646,6 +663,22 @@ fn delete_library_assets(
             report(app, ctx, results);
         },
     );
+}
+
+/// In Develop, the photo to go on to when `assets`, the open one among them,
+/// are deleted: the nearest shown that stays, rather one after it.
+fn neighbour_kept(app: &CalibRawApp, assets: &[LibraryAsset]) -> Option<LibraryAsset> {
+    if app.ui.active_tab != AppTab::Develop {
+        return None;
+    }
+    // A photo file takes its virtual copies with it.
+    let files: HashSet<_> = assets.iter().map(|asset| &asset.locator).collect();
+    let goes = |asset: &LibraryAsset| {
+        files.contains(&asset.locator) || files.contains(&asset.locator.with_copy(None))
+    };
+    let open = super::review::shown_document_id(app)?;
+    let place = app.library.place_of(&open, goes)?;
+    place.nearest_staying(goes).cloned()
 }
 
 fn report_deleted_library_assets(
@@ -878,21 +911,25 @@ impl BarAction {
         }
     }
 
-    /// What its button, `response`, asks for on `assets`.
-    fn action(self, response: &egui::Response, assets: &[LibraryAsset]) -> Option<LibraryAction> {
+    /// What its button, `response`, asks for on the photos `assets` gives.
+    fn action(
+        self,
+        response: &egui::Response,
+        assets: impl FnOnce() -> Vec<LibraryAsset>,
+    ) -> Option<LibraryAction> {
         if self != Self::Merge && !response.clicked() {
             return None;
         }
         Some(match self {
             Self::Merge => {
                 let kind = moduwu_design::dropdown_menu(response, merge_menu)??;
-                LibraryAction::Merge(kind, assets.to_vec())
+                LibraryAction::Merge(kind, assets())
             }
-            Self::Export => LibraryAction::Export(assets.to_vec()),
-            Self::BatchEdit => LibraryAction::BatchEdit(assets.to_vec()),
-            Self::CopyAdjustments => LibraryAction::CopyAdjustments(assets.first()?.clone()),
-            Self::PasteAdjustments => LibraryAction::PasteAdjustments(assets.to_vec()),
-            Self::Copy => LibraryAction::Copy(assets.to_vec()),
+            Self::Export => LibraryAction::Export(assets()),
+            Self::BatchEdit => LibraryAction::BatchEdit(assets()),
+            Self::CopyAdjustments => LibraryAction::CopyAdjustments(assets().into_iter().next()?),
+            Self::PasteAdjustments => LibraryAction::PasteAdjustments(assets()),
+            Self::Copy => LibraryAction::Copy(assets()),
         })
     }
 }
@@ -970,8 +1007,9 @@ fn selection_bar_action_button(
 
 /// The review the selected photos share, field by field; a field they
 /// differ in shows as unrated, unflagged or without a label.
-fn shared_review(assets: &[LibraryAsset]) -> crate::sidecar::PhotoReview {
-    let mut reviews = assets.iter().map(|asset| asset.metadata.review);
+fn shared_review(
+    mut reviews: impl Iterator<Item = crate::sidecar::PhotoReview>,
+) -> crate::sidecar::PhotoReview {
     let Some(first) = reviews.next() else {
         return crate::sidecar::PhotoReview::default();
     };
@@ -994,22 +1032,33 @@ fn shared_review(assets: &[LibraryAsset]) -> crate::sidecar::PhotoReview {
     })
 }
 
-/// The bar shown while selecting: the count, Select all, Select by list,
-/// rating and flags, the photo actions and the way back to browsing. It
-/// always fits the library's width: actions give up their labels first, then
-/// their buttons.
-pub(super) fn show_library_selection_action_bar(
-    ui: &Ui,
+/// The selection bar, whose place on screen egui remembers.
+fn selection_bar_id() -> egui::Id {
+    egui::Id::new("library-selection-action-bar")
+}
+
+/// Where the selection bar showed when it was last drawn.
+pub(crate) fn selection_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.memory(|memory| memory.area_rect(selection_bar_id()))
+}
+
+/// The bar shown while selecting, at the bottom of `bounds`, in the library and
+/// over Develop's photo: the count, Select all, Select by list, rating and
+/// flags, the photo actions and the way back to browsing. It fits the width:
+/// actions give up their labels first, then their buttons, then the rating
+/// goes, as More holds all of them. `more` adds rows to More's menu while one
+/// photo is selected. Returns the action chosen.
+pub(crate) fn show_selection_action_bar(
+    ctx: &egui::Context,
     app: &mut CalibRawApp,
-    library_action: &mut Option<LibraryAction>,
-) {
-    if !app.library.is_selecting() {
-        return;
-    }
-    let selected = app.library.selected_assets();
-    let bounds = ui.max_rect();
+    bounds: egui::Rect,
+    more: impl FnOnce(&mut Ui, &CalibRawApp, &LibraryAsset),
+) -> Option<LibraryAction> {
+    let mut library_action = None;
+    // A whole folder can be selected: its photos are copied for an action only.
+    let selected = || app.library.selected_assets();
     let compact = !moduwu_design::ResponsiveWidth::from_width(bounds.width()).is_wide();
-    let count = selected.len();
+    let count = app.library.selected_count();
     let caps = app.caps();
     // A phone keeps the count, both Selects, Share, ⋯ and ✕; rating, flag and
     // the other actions wait in ⋯, which holds them all.
@@ -1021,7 +1070,7 @@ pub(super) fn show_library_selection_action_bar(
     let mut select_all = false;
     let mut select_by_list = false;
     let mut clear_selection = false;
-    let bar = egui::Area::new(egui::Id::new("library-selection-action-bar"))
+    let bar = egui::Area::new(selection_bar_id())
         .order(super::view::BOTTOM_BAR_ORDER)
         .pivot(egui::Align2::CENTER_BOTTOM)
         .fixed_pos(egui::pos2(
@@ -1030,7 +1079,7 @@ pub(super) fn show_library_selection_action_bar(
         ))
         .constrain_to(bounds)
         .movable(false)
-        .show(ui.ctx(), |ui| {
+        .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .inner_margin(egui::Margin::symmetric(
                     inner_margin as i8,
@@ -1052,18 +1101,12 @@ pub(super) fn show_library_selection_action_bar(
                         } else {
                             tr_fmt("{count} selected", &[("count", &count)])
                         };
-                    // The count, Select all, Select by list, rating (not on a
-                    // phone), ✕ and the separators always show; the actions
-                    // share what is left.
-                    let review = if phone {
-                        0.0
-                    } else {
-                        super::review::COMPACT_REVIEW_EDITOR_WIDTH + spacing + separator
-                    };
+                    // The count, Select all, Select by list, ⋯, ✕ and the
+                    // separators always show; the rating, where it fits beside
+                    // them, and the actions share what is left.
                     let fixed = body_text_width(ui, count_label.clone())
                         + spacing
                         + 2.0 * icon
-                        + review
                         + separator
                         + icon;
                     let shown = if phone {
@@ -1073,6 +1116,10 @@ pub(super) fn show_library_selection_action_bar(
                     };
                     let room =
                         bounds.width() - 2.0 * (BAR_OUTER_MARGIN + inner_margin + 1.0) - fixed;
+                    let review = super::review::COMPACT_REVIEW_EDITOR_WIDTH + spacing + separator;
+                    let more_width = moduwu_design::labelled_icon_button_width(ui, "") + spacing;
+                    let rates = !phone && room >= review + more_width;
+                    let room = if rates { room - review } else { room };
                     let layout = selection_bar_layout(ui, shown, room);
                     let inline = match layout {
                         BarLayout::Labeled => shown,
@@ -1103,20 +1150,19 @@ pub(super) fn show_library_selection_action_bar(
                         );
                         anchors::mark(ui, Anchor::SelectByList, by_list.rect);
                         select_by_list = by_list.clicked();
-                        if !phone {
+                        if rates {
                             ui.add(egui::Separator::default().spacing(BAR_SEPARATOR_SPACING));
                             let review = ui
                                 .add_enabled_ui(action_enabled, |ui| {
                                     super::review::compact_review_editor(
                                         ui,
                                         "library-selection-review",
-                                        shared_review(&selected),
+                                        shared_review(app.library.selected_reviews()),
                                     )
                                 })
                                 .inner;
                             if let Some(change) = review {
-                                *library_action =
-                                    Some(LibraryAction::Review(selected.clone(), change));
+                                library_action = Some(LibraryAction::Review(selected(), change));
                             }
                         }
                         for bar_action in inline {
@@ -1129,11 +1175,11 @@ pub(super) fn show_library_selection_action_bar(
                             if inline_together && together.contains(bar_action) {
                                 anchors::mark(ui, Anchor::SelectionActions, button.rect);
                             }
-                            if let Some(action) = bar_action.action(&button, &selected) {
-                                *library_action = Some(action);
+                            if let Some(action) = bar_action.action(&button, selected) {
+                                library_action = Some(action);
                             }
                         }
-                        let more = ui
+                        let more_button = ui
                             .add_enabled_ui(action_enabled, |ui| {
                                 let name = tr("More selection actions");
                                 if labeled {
@@ -1145,16 +1191,21 @@ pub(super) fn show_library_selection_action_bar(
                             })
                             .inner;
                         if !inline_together {
-                            anchors::mark(ui, Anchor::SelectionMore, more.rect);
+                            anchors::mark(ui, Anchor::SelectionMore, more_button.rect);
                         }
                         if !app.presets.all().is_empty() {
-                            anchors::mark(ui, Anchor::SelectionPresets, more.rect);
+                            anchors::mark(ui, Anchor::SelectionPresets, more_button.rect);
                         }
-                        let chosen = moduwu_design::dropdown_menu(&more, |ui| {
-                            photo_actions_menu(ui, app, &selected, None)
+                        let chosen = moduwu_design::dropdown_menu(&more_button, |ui| {
+                            let selected = selected();
+                            let action = photo_actions_menu(ui, app, &selected, None);
+                            if let [photo] = &selected[..] {
+                                more(ui, app, photo);
+                            }
+                            action
                         });
                         if let Some(Some(action)) = chosen {
-                            *library_action = Some(action);
+                            library_action = Some(action);
                         }
                         ui.add(egui::Separator::default().spacing(BAR_SEPARATOR_SPACING));
                         clear_selection = moduwu_design::ghost_icon_button(
@@ -1168,7 +1219,7 @@ pub(super) fn show_library_selection_action_bar(
                 });
         });
     crate::ui::keyboard_focus::region(
-        ui.ctx(),
+        ctx,
         crate::ui::keyboard_focus::FocusRegion::BottomBar,
         bar.response.rect,
     );
@@ -1181,6 +1232,7 @@ pub(super) fn show_library_selection_action_bar(
     if clear_selection {
         app.library.clear_selection();
     }
+    library_action
 }
 
 pub(crate) fn show_library_action_overlays(
@@ -1311,25 +1363,41 @@ pub(crate) fn show_library_action_overlays(
     }
 
     let can_regenerate = app.can_start_library_ai_mask_refresh();
+    let in_develop = app.ui.active_tab == AppTab::Develop;
     let refresh_choice = app
         .library
         .ai_mask_refresh_prompt
         .as_ref()
         .and_then(|prompt| {
-            if prompt.requested {
+            let ends_history = !app.refreshes_open_photo_alone(&prompt.photos)
+                && (app.can_undo_edit() || app.can_redo_edit());
+            // In Develop the person is at work on the photo whose history ends.
+            if prompt.requested && !(in_develop && ends_history) {
                 return can_regenerate.then_some(AiMaskRefreshChoice::Regenerate);
             }
             show_ai_mask_refresh_choice(
                 ui,
                 "library-ai-mask-refresh-prompt",
                 prompt.photos.len(),
+                ends_history,
                 can_regenerate,
             )
         });
     if let Some(choice) = refresh_choice {
         if let Some(prompt) = app.library.ai_mask_refresh_prompt.take() {
-            if choice == AiMaskRefreshChoice::Regenerate {
-                app.start_library_ai_mask_refresh(&prompt.photos, frame);
+            match (choice, &prompt.photos[..]) {
+                (AiMaskRefreshChoice::Regenerate, [photo])
+                    if app.refreshes_open_photo_alone(&prompt.photos) =>
+                {
+                    app.refresh_open_photo_ai(photo.masks_needed, frame);
+                }
+                (AiMaskRefreshChoice::Regenerate, photos) => {
+                    app.start_library_ai_mask_refresh(photos, frame);
+                }
+                // The photo keeps AI denoise without its result, as the others
+                // do, and the next open asks; here the person just answered.
+                (AiMaskRefreshChoice::Dismiss, _) if in_develop => {}
+                (AiMaskRefreshChoice::Dismiss, _) => app.ask_about_missing_ai_denoise(),
             }
         }
     }
@@ -1485,6 +1553,7 @@ pub(crate) fn show_library_action_overlays(
         if let Some(dialog) = app.library.export_dialog.clone() {
             let export_override = app.export_override(&dialog.overrides);
             app.export.override_choice = dialog.overrides;
+            save_open_photo_among(app, &dialog.assets);
             if start_local_library_export(
                 app,
                 &dialog.assets,

@@ -3,11 +3,18 @@ use crate::i18n::{tr, tr_fmt};
 use crate::sidecar::{LibraryPhoto, PhotoFile, SidecarTarget};
 use crate::ui::library::LibraryAssetId;
 
+/// What the status says while no photo is open.
+pub(super) fn no_photo_status() -> String {
+    tr("Open a RAW, TIFF, JPEG or PNG photo to get started.").to_owned()
+}
+
 impl CalibRawApp {
     /// The current document was opened by a batch job (library AI refresh or
-    /// batch export) rather than by the user.
+    /// media-library batch export) rather than by the user. A folder batch
+    /// renders beside the open photo and opens none.
     pub(in crate::app) fn document_load_is_background(&self) -> bool {
-        self.ai.library_mask_refresh.is_some() || self.export.batch.is_some()
+        self.ai.library_mask_refresh.is_some()
+            || (self.caps().has_media_library() && self.export.batch.is_some())
     }
 
     /// A photo is opening: it loads, or the platform is still handing its
@@ -18,8 +25,18 @@ impl CalibRawApp {
 
     /// Opens `photo` in Develop for the user.
     pub(crate) fn open_photo(&mut self, photo: SidecarTarget, frame: &eframe::Frame) {
+        self.open_photo_at(photo, None, frame);
+    }
+
+    /// [`Self::open_photo`]; a folder photo opens at `view`, or fitted.
+    fn open_photo_at(
+        &mut self,
+        photo: SidecarTarget,
+        view: Option<KeptView>,
+        frame: &eframe::Frame,
+    ) {
         match photo {
-            SidecarTarget::Desktop(photo) => self.open_photo_file(photo, None, frame),
+            SidecarTarget::Desktop(photo) => self.open_photo_file(photo, view, frame),
             SidecarTarget::Android(photo) => self.open_android_library_document(photo),
         }
     }
@@ -100,13 +117,58 @@ impl CalibRawApp {
         self.request_android_library_document(requested)
     }
 
+    /// Leaves Develop for the Library when a batch job starts that opens
+    /// photos of its own. Where its dialog holds the app (`returns`), the photo
+    /// Develop showed is noted for [`Self::reopen_photo_after_batch`];
+    /// elsewhere the person goes on in the library.
+    pub(in crate::app) fn leave_develop_for_batch(&mut self, returns: bool) {
+        if self.ui.active_tab == AppTab::Develop {
+            let view = self.preview.kept_view();
+            let open = self.persistence.sidecar_target.clone();
+            self.develop_ui.photo_after_batch = open.filter(|_| returns).map(|photo| (photo, view));
+            self.activate_tab(AppTab::Library);
+        }
+    }
+
+    /// Shows the photo that [`Self::leave_develop_for_batch`] left again, once
+    /// the job has ended, unless the person has gone on meanwhile.
+    pub(in crate::app) fn reopen_photo_after_batch(&mut self, frame: &eframe::Frame) {
+        if self.develop_ui.photo_after_batch.is_none()
+            || self.document_load_is_background()
+            || self.export.publishing.is_some()
+            || self.photo_is_opening()
+        {
+            return;
+        }
+        let photo = self.develop_ui.photo_after_batch.take();
+        if let Some((photo, view)) = photo.filter(|_| self.ui.active_tab == AppTab::Library) {
+            if self.photo_is_open(&photo) {
+                // The job left it open.
+                self.preview.reset_view_keeping(view);
+            }
+            self.open_photo_at(photo, view, frame);
+        }
+    }
+
+    /// Opens the photo again that was closed to move its file, where it is
+    /// now, unless the person has opened another one meanwhile.
+    pub(in crate::app) fn reopen_moved_photo(&mut self, frame: &eframe::Frame) {
+        let moved = self.library.take_moved_open_photo();
+        if let Some(photo) =
+            moved.filter(|_| self.persistence.sidecar_target.is_none() && !self.photo_is_opening())
+        {
+            self.reopen_photo(photo, frame);
+        }
+    }
+
     /// Opens `photo` again, which was closed for a library action and is still
-    /// there. Keeps the tab.
+    /// there. Keeps the tab, and the zoom and position of a folder photo.
     pub(crate) fn reopen_photo(&mut self, photo: SidecarTarget, frame: &eframe::Frame) {
         match photo {
             SidecarTarget::Desktop(photo) => {
                 let label = photo.path().display().to_string();
-                self.open_document(DocumentSource::desktop(photo, label), frame);
+                let view = self.preview.kept_view();
+                self.start_document_load(DocumentSource::desktop(photo, label), None, view, frame);
             }
             SidecarTarget::Android(photo) => {
                 self.start_opening_library_document(photo);
@@ -213,18 +275,13 @@ impl CalibRawApp {
     /// [`Self::open_photo`] from Develop's filmstrip or its previous/next
     /// shortcuts: a folder photo opens at the current zoom and position.
     pub(crate) fn switch_to_photo(&mut self, photo: SidecarTarget, frame: &eframe::Frame) {
-        match photo {
-            SidecarTarget::Desktop(photo) => {
-                // While a photo opens, the view it opens at is the one kept.
-                let view = if self.develop.running_load.is_some() {
-                    self.develop.loading_view
-                } else {
-                    self.preview.kept_view()
-                };
-                self.open_photo_file(photo, view, frame);
-            }
-            SidecarTarget::Android(photo) => self.open_android_library_document(photo),
-        }
+        // While a photo opens, the view it opens at is the one kept.
+        let view = if self.develop.running_load.is_some() {
+            self.develop.loading_view
+        } else {
+            self.preview.kept_view()
+        };
+        self.open_photo_at(photo, view, frame);
     }
 
     pub(in crate::app) fn open_photo_file(
@@ -469,6 +526,23 @@ impl CalibRawApp {
         if matches!(next, SidecarTarget::Android(_)) {
             self.settle_review_save_of(&LibraryAssetId::from(next));
         }
+        self.save_and_clear_document(label)
+    }
+
+    /// Closes the open photo, or stops opening one, and shows none. Its last
+    /// edits save meanwhile ([`Self::edit_saves_written`]). Also for one a
+    /// library action let go of ([`Self::detach_open_photo`]) and whose file is
+    /// gone: edits to it would not be saved.
+    pub(crate) fn close_open_photo(&mut self) {
+        self.save_open_snapshots();
+        self.abandon_document_load();
+        self.develop_ui.loading_thumbnail.clear();
+        self.save_and_clear_document("");
+        self.develop.image_status = no_photo_status();
+        self.refresh_status();
+    }
+
+    fn save_and_clear_document(&mut self, label: &str) -> ExposureParams {
         self.cancel_neighbour_prefetch();
         self.cancel_document_bound_foreground_operation();
         self.abandon_ai_denoise_worker();

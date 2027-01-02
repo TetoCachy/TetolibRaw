@@ -140,7 +140,7 @@ impl CalibRawApp {
                 load_slot: Default::default(),
                 loading_label: None,
                 loading_view: None,
-                image_status: tr("Open a RAW, TIFF, JPEG or PNG photo to get started.").to_owned(),
+                image_status: documents::no_photo_status(),
                 current_label: None,
             },
             preview: PreviewState {
@@ -206,6 +206,7 @@ impl CalibRawApp {
                 loading_thumbnail: DevelopLoadingThumbnailState::default(),
                 filmstrip_open: performance.develop_filmstrip_open,
                 filmstrip_scroll: Default::default(),
+                photo_after_batch: None,
                 sidebar_open: true,
                 info_open: false,
                 side_panel_open: performance.develop_side_panel_open,
@@ -308,7 +309,7 @@ impl CalibRawApp {
                 objects_waiting: Vec::new(),
                 object_cache: None,
                 people: PeopleState::default(),
-                denoise_resume_pending: false,
+                denoise_resume: None,
             },
             inpaint: InpaintState {
                 tool: InpaintTool::Remove,
@@ -381,6 +382,7 @@ impl CalibRawApp {
                 sidecar_saved_revision: None,
                 sidecar_failed_revision: None,
                 sidecar_pending: VecDeque::new(),
+                save_waiters: Vec::new(),
                 sidecar_in_flight: None,
                 sidecar_receiver: None,
                 sidecar_save_error_dialog: None,

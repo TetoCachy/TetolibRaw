@@ -4,13 +4,14 @@ use crate::app::{
 };
 use crate::i18n::tr;
 use crate::photo_label::photo_name;
+use crate::ui::compare::{apply_filmstrip_compare, filmstrip_compare_item, FilmstripCompare};
 use crate::ui::layout::DevelopArrangement;
 use crate::ui::library::{
     apply_library_action, library_actions_enabled, paint_copy_badge, paint_edit_badge,
     paint_glyph_badge, paint_label_strip, paint_review_badge, paint_thumbnail_selection,
-    shown_document_id, shown_photo_asset, take_review_key, thumbnail_info, BadgeSlots, Corner,
-    EditBadge, FilmstripItem, LibraryAsset, LibraryAssetId, LibraryState, TileSelection,
-    BADGE_EDGE, MIN_BADGE_TILE_WIDTH,
+    show_selection_action_bar, shown_document_id, shown_photo_asset, take_photo_key,
+    take_review_key, thumbnail_info, BadgeSlots, Corner, EditBadge, FilmstripItem, LibraryAsset,
+    LibraryAssetId, LibraryState, TileSelection, BADGE_EDGE, MIN_BADGE_TILE_WIDTH,
 };
 use crate::ui::swipe::Swipe;
 use crate::ui::{photo_contents, photo_flight};
@@ -140,7 +141,7 @@ pub(crate) fn open_adjacent_photo(
     frame: &eframe::Frame,
 ) {
     let neighbour = shown_document_id(app).and_then(|shown| {
-        let place = app.library.place_of(&shown, &[])?;
+        let place = app.library.place_of(&shown, |_| false)?;
         place.neighbour(forward).cloned()
     });
     if let Some(asset) = neighbour {
@@ -161,7 +162,11 @@ pub(crate) fn review_then_move_on(
     frame: &eframe::Frame,
     review: impl FnOnce(&mut CalibRawApp, Vec<LibraryAsset>) -> bool,
 ) -> bool {
-    let place = shown_document_id(app).and_then(|shown| app.library.place_of(&shown, &assets));
+    let changed: HashSet<_> = assets.iter().map(|asset| &asset.id).collect();
+    let place = shown_document_id(app).and_then(|shown| {
+        app.library
+            .place_of(&shown, |asset| changed.contains(&asset.id))
+    });
     if !review(app, assets) {
         return false;
     }
@@ -189,7 +194,7 @@ pub(crate) fn follow_touch_swipe(
 /// Opens `asset` from Develop: a folder photo at the current zoom and
 /// position. The photo fades in where the last one was
 /// ([`photo_flight::switch`]).
-fn open_library_asset(
+pub(crate) fn open_library_asset(
     ctx: &egui::Context,
     app: &mut CalibRawApp,
     asset: LibraryAsset,
@@ -224,8 +229,9 @@ impl Develop {
     /// photos; rating, flag and label keys change the open photo, or the one
     /// opening, and open the next one with Shift or when the filters hide it
     /// now ([`review_then_move_on`]). With photos selected in the filmstrip they
-    /// change those and Shift does not move on; Shift with ← and →, Select All
-    /// and Escape change the selection
+    /// change those and Shift does not move on, the library's keys for photos
+    /// (Delete, copying and pasting edits, Export) act on them, and Shift with
+    /// ← and →, Select All and Escape change the selection
     /// ([`Self::handle_selection_keys`]). The clipping key (J) shows or hides both clipping
     /// indicators, the focus key (K) the focus, the backdrop key (B) switches to the next preview
     /// background, the Compare key (`\`) switches Compare on or off, and
@@ -383,6 +389,13 @@ impl Develop {
             }
             Some(ShortcutAction::PreviousPhoto) => open_adjacent_photo(context, app, false, frame),
             Some(ShortcutAction::NextPhoto) => open_adjacent_photo(context, app, true, frame),
+            // After Develop's own keys, which a person may have bound to the
+            // same press.
+            None if Self::selects_photos(context, app) => {
+                if let Some(action) = take_photo_key(context, app, focus) {
+                    apply_library_action(context, app, frame, action);
+                }
+            }
             _ => {}
         }
     }
@@ -513,6 +526,50 @@ impl Develop {
                         }
                     });
             });
+    }
+
+    /// The library's bar for the photos selected in the filmstrip, over the
+    /// bottom of the docked `canvas`, beside what sits in its corners.
+    pub(crate) fn show_selection_bar(
+        ctx: &egui::Context,
+        app: &mut CalibRawApp,
+        frame: &eframe::Frame,
+        canvas: egui::Rect,
+    ) {
+        /// The bar's height with its margins, in points, and the narrowest it
+        /// gets beside a mask list.
+        const ROOM: egui::Vec2 = egui::vec2(320.0, 72.0);
+        if !Self::selects_photos(ctx, app) {
+            return;
+        }
+        let mut bounds = canvas.with_max_x(Self::filmstrip_toggle_rect(canvas).left());
+        let list = crate::ui::preview::mask_list_rect(ctx)
+            .filter(|list| list.bottom() > canvas.bottom() - ROOM.y);
+        if let Some(list) = list {
+            let beside = if list.center().x < canvas.center().x {
+                bounds.with_min_x(list.right())
+            } else {
+                bounds.with_max_x(list.left())
+            };
+            if beside.width() >= ROOM.x {
+                bounds = beside;
+            }
+        }
+        let mut compare = None;
+        let action = show_selection_action_bar(ctx, app, bounds, |ui, app, photo| {
+            if let Some(action) = compare_row(ui, app, &photo.id) {
+                compare = Some((action, photo.id.clone()));
+            }
+        });
+        if let Some(action) = action {
+            apply_library_action(ctx, app, frame, action);
+        }
+        if let Some((action, photo)) = compare {
+            let index = app.library.filmstrip_index(&photo);
+            if let Some(item) = index.and_then(|index| app.library.filmstrip_item(index)) {
+                apply_filmstrip_compare(app, action, &item);
+            }
+        }
     }
 
     pub(crate) fn show_filmstrip(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::Frame) {
@@ -782,12 +839,7 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
                     }
 
                     let action = tiles.menu(app, &response, index, |ui, app| {
-                        ui.separator();
-                        if let Some(action) = crate::ui::compare::filmstrip_compare_item(
-                            ui,
-                            reference,
-                            app.preview.gpu_pipeline.is_some(),
-                        ) {
+                        if let Some(action) = compare_row(ui, app, &item.asset.id) {
                             compare_action = Some((action, item.clone()));
                         }
                     });
@@ -805,14 +857,25 @@ fn show_filmstrip_contents(ui: &mut Ui, app: &mut CalibRawApp, frame: &eframe::F
     app.library.evict_old_textures(&protected_indices);
 
     if let Some(action) = library_action {
-        apply_library_action(ui, app, frame, action);
+        apply_library_action(ui.ctx(), app, frame, action);
     }
     if let Some((action, item)) = compare_action {
-        crate::ui::compare::apply_filmstrip_compare(app, action, &item);
+        apply_filmstrip_compare(app, action, &item);
     }
     if let Some(asset) = open_asset {
         open_library_asset(ui.ctx(), app, asset, frame);
     }
+}
+
+/// The row under a photo's menu that compares the open photo with `photo`, or
+/// stops that.
+fn compare_row(ui: &mut Ui, app: &CalibRawApp, photo: &LibraryAssetId) -> Option<FilmstripCompare> {
+    ui.separator();
+    let reference = app
+        .compare
+        .reference()
+        .is_some_and(|reference| reference.asset() == photo);
+    filmstrip_compare_item(ui, reference, app.preview.gpu_pipeline.is_some())
 }
 
 /// How a filmstrip thumbnail shows its photo.

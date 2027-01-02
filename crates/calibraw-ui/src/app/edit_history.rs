@@ -1,7 +1,7 @@
 use super::hover_preview::HoverPreview;
 use super::lifecycle::{install_missing_range_sources, masks_have_missing_range_sources};
 use super::{
-    needs_canonical_mask_source, AppAction, AppTab, CalibRawApp, LensCorrectionState,
+    needs_canonical_mask_source, AiJobOrigin, AppAction, AppTab, CalibRawApp, LensCorrectionState,
     LensfunCorrections,
 };
 use crate::i18n::tr;
@@ -938,7 +938,7 @@ impl CalibRawApp {
             self.note_mask_source_changed();
         }
         if ai_denoise_changed && self.develop.exposure.ai_denoise_enabled {
-            self.ai.denoise_resume_pending = true;
+            self.ai.denoise_resume = Some(AiJobOrigin::Restore);
         }
         self.persistence.snapshots.note_returned_to_state();
 

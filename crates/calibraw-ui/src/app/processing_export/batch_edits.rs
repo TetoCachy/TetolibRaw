@@ -121,6 +121,10 @@ impl CalibRawApp {
     /// Starts the batch when the saved edits of all its photos can be read,
     /// and asks otherwise. A batch cancelled before it starts ends here.
     pub(in crate::app) fn poll_batch_edits_check(&mut self) {
+        // The batch renders the saved edits, the open photo's latest included.
+        if self.edit_saves_pending() {
+            return;
+        }
         let Some(batch) = self.export.batch.as_mut() else {
             return;
         };

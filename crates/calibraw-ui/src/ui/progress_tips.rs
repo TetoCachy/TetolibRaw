@@ -30,6 +30,12 @@ enum TipText {
         touch: &'static str,
         pointer: &'static str,
     },
+    /// As `Input`, where Develop can show a filmstrip; other devices have no
+    /// such tip.
+    Filmstrip {
+        touch: &'static str,
+        pointer: &'static str,
+    },
     /// Where storage is a media library (Android), or folders.
     Storage {
         media_library: &'static str,
@@ -45,6 +51,9 @@ pub(crate) struct TipDevice {
     /// Photos live in folders rather than a media library
     /// (`PlatformCaps::has_folders`).
     pub(crate) folders: bool,
+    /// Develop has the docked arrangement in some orientation, and so a
+    /// filmstrip (`DevelopArrangement::can_dock`).
+    pub(crate) filmstrip: bool,
 }
 
 /// A tip as it shows on one device.
@@ -55,11 +64,16 @@ pub(crate) struct ProgressTipView {
 }
 
 impl ProgressTip {
+    /// Whether `device` has what the tip is about.
+    pub(crate) fn shows_on(&self, device: TipDevice) -> bool {
+        device.filmstrip || !matches!(self.text, TipText::Filmstrip { .. })
+    }
+
     /// The sentence's English text, the i18n key, for `device`.
     fn text(&self, device: TipDevice) -> &'static str {
         match self.text {
             TipText::Any(text) => text,
-            TipText::Input { touch, pointer } => {
+            TipText::Input { touch, pointer } | TipText::Filmstrip { touch, pointer } => {
                 if device.touch {
                     touch
                 } else {
@@ -133,9 +147,10 @@ pub(crate) const PROGRESS_TIPS: [ProgressTip; 23] = [
     did_you_know(TipText::Any(
         "On a Subject mask, choose Refine to paint in missing parts of the subject or subtract what doesn't belong.",
     )),
-    did_you_know(TipText::Any(
-        "Choose Compare with this photo in a filmstrip photo's menu to see your edit beside another photo at the same zoom, and match a look.",
-    )),
+    did_you_know(TipText::Filmstrip {
+        touch: "Touch and hold a photo in the filmstrip, then choose Compare with this photo under More to see your edit beside another photo at the same zoom, and match a look.",
+        pointer: "Choose Compare with this photo in a filmstrip photo's menu to see your edit beside another photo at the same zoom, and match a look.",
+    }),
     did_you_know(TipText::Any(
         "Press J to mark blown highlights in red and crushed shadows in blue.",
     )),
@@ -197,6 +212,7 @@ pub(crate) fn show(ui: &mut Ui, view: ProgressTipView) {
     };
     let reserved = PROGRESS_TIPS
         .iter()
+        .filter(|tip| tip.shows_on(device))
         .map(|tip| text_galley(ui, tip.text(device)).size().y)
         .fold(0.0, f32::max);
     let galley = text_galley(ui, tip.text(device));

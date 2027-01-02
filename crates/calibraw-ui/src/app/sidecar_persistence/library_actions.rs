@@ -11,6 +11,19 @@ impl CalibRawApp {
         self.close_photo(|open| open.same_file(photo))
     }
 
+    /// The version of the photo file of `photo` that is open or opening.
+    pub(crate) fn open_version_of(&self, photo: &SidecarTarget) -> Option<SidecarTarget> {
+        let opening = self.develop.running_load.as_ref();
+        self.persistence
+            .sidecar_target
+            .as_ref()
+            .or(opening
+                .filter(|load| !load.background())
+                .map(RunningLoad::target))
+            .filter(|open| open.same_file(photo))
+            .cloned()
+    }
+
     /// Closes the open photo if it is `photo`, and returns whether it was.
     pub(crate) fn close_if_open(&mut self, photo: &SidecarTarget) -> bool {
         self.close_photo(|open| open == photo).is_some()
@@ -19,12 +32,25 @@ impl CalibRawApp {
     /// Closes the open photo if it `is_meant`, or stops opening it: a load that
     /// finished after the library action would save edits beside files that are
     /// gone. Returns which photo it was.
-    fn close_photo(&mut self, is_meant: impl Fn(&SidecarTarget) -> bool) -> Option<SidecarTarget> {
+    pub(crate) fn close_photo(
+        &mut self,
+        is_meant: impl Fn(&SidecarTarget) -> bool,
+    ) -> Option<SidecarTarget> {
         let open = self.persistence.sidecar_target.clone();
         if let Some(open) = open.filter(&is_meant) {
             self.detach_open_photo();
             return Some(open);
         }
+        self.stop_opening(is_meant)
+    }
+
+    /// Stops opening the photo that opens if it `is_meant`, for a library
+    /// action that changes its saved edits, which the load may have read
+    /// already. Returns which photo it was, for [`Self::reopen_photo`].
+    pub(crate) fn stop_opening(
+        &mut self,
+        is_meant: impl Fn(&SidecarTarget) -> bool,
+    ) -> Option<SidecarTarget> {
         let opening = self
             .develop
             .running_load
@@ -33,6 +59,8 @@ impl CalibRawApp {
             .filter(|load| !load.background() && is_meant(load.target()))?
             .target()
             .clone();
+        // It opens again at the view it would have had.
+        self.preview.pending_view = self.develop.loading_view;
         self.abandon_document_load();
         self.develop_ui.loading_thumbnail.clear();
         self.refresh_status();
@@ -50,7 +78,7 @@ impl CalibRawApp {
             Some(SidecarTarget::Android(photo)) if photo.raw_uri.starts_with(&photo_prefix)
         );
         if open_photo_is_there {
-            self.begin_sidecar_open();
+            self.close_open_photo();
         }
         let platform = std::sync::Arc::clone(&self.platform);
         self.start_library_job(
@@ -84,16 +112,20 @@ impl CalibRawApp {
     /// files. In the media library its edits are saved before the library job
     /// that follows starts ([`Self::start_library_job`]).
     pub(crate) fn detach_open_photo(&mut self) {
-        // Also without a change to save: where the sidecar is gone, only this
-        // photo still has its snapshots, and the action would not find them.
-        if !self.snapshots().is_empty() {
-            self.commit_edit_history_now();
-            self.queue_current_sidecar_save(true);
-        }
+        self.save_open_snapshots();
         if self.caps().has_folders() {
             self.detach_current_sidecar_target_for_library_action();
         } else {
             self.begin_sidecar_open();
+        }
+    }
+
+    /// Also without a change to save: where the sidecar is gone, only the open
+    /// photo still has its snapshots, and a library action would not find them.
+    pub(in crate::app) fn save_open_snapshots(&mut self) {
+        if !self.snapshots().is_empty() {
+            self.commit_edit_history_now();
+            self.queue_current_sidecar_save(true);
         }
     }
 

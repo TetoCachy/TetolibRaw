@@ -382,7 +382,7 @@ impl CalibRawApp {
             Err(_) if saved_result_unusable && !operation.is_cancelled() => {
                 // The saved result no longer matches this RAW. Keep the edit and
                 // ask before running the model again.
-                self.ai.denoise_resume_pending = true;
+                self.ai.denoise_resume = Some(AiJobOrigin::Restore);
             }
             Err(error) => {
                 let changed = self.develop.exposure.ai_denoise_enabled;
@@ -410,10 +410,14 @@ impl CalibRawApp {
     }
 
     pub(crate) fn resume_persisted_ai_denoise(&mut self) {
-        self.ai.denoise_resume_pending = false;
+        self.resume_ai_denoise(AiJobOrigin::Restore);
+    }
+
+    fn resume_ai_denoise(&mut self, origin: AiJobOrigin) {
+        self.ai.denoise_resume = None;
         if self.develop.exposure.ai_denoise_enabled && self.develop.loaded_raw.is_some() {
             if self.foreground_operation_active() {
-                self.ai.denoise_resume_pending = true;
+                self.ai.denoise_resume = Some(origin);
                 return;
             }
             if self
@@ -435,15 +439,32 @@ impl CalibRawApp {
             if self.document_load_is_background() {
                 return;
             }
-            self.enable_ai_denoise(AiJobOrigin::Restore);
+            self.enable_ai_denoise(origin);
         }
     }
 
+    /// Asks about the result that the open photo's AI denoise lacks, once
+    /// Develop shows the photo.
+    pub(crate) fn ask_about_missing_ai_denoise(&mut self) {
+        if self.open_photo_ai_denoise_missing() {
+            self.ai.denoise_resume = Some(AiJobOrigin::Restore);
+        }
+    }
+
+    /// Leaves that to the library's refresh, which asks about all its photos.
+    pub(crate) fn forget_missing_ai_denoise(&mut self) {
+        self.ai.denoise_resume = None;
+    }
+
     /// Restores AI denoise that an undo or paste turned on, once the image is
-    /// on screen so the prompt clearly refers to it.
+    /// on screen so the prompt clearly refers to it. An update of the AI masks
+    /// ends first.
     pub(crate) fn resume_pending_ai_denoise(&mut self) {
-        if self.ai.denoise_resume_pending && self.ui.active_tab == AppTab::Develop {
-            self.resume_persisted_ai_denoise();
+        if self.ui.active_tab != AppTab::Develop || self.ai_update_busy() {
+            return;
+        }
+        if let Some(origin) = self.ai.denoise_resume {
+            self.resume_ai_denoise(origin);
         }
     }
 }

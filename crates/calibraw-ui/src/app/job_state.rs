@@ -264,7 +264,9 @@ pub(crate) struct AiState {
     pub(crate) objects_waiting: Vec<ObjectTarget>,
     pub(crate) object_cache: Option<(ObjectTarget, ObjectInferenceCache)>,
     pub(crate) people: PeopleState,
-    pub(crate) denoise_resume_pending: bool,
+    /// AI denoise that an edit turned on and whose result is missing, to run
+    /// once Develop shows the photo and nothing else runs, and why.
+    pub(crate) denoise_resume: Option<AiJobOrigin>,
 }
 
 /// [`crate::pipeline::is_ai_edited`] for the open edit, kept until what it

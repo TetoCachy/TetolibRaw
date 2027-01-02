@@ -572,6 +572,8 @@ impl CalibRawApp {
         if !self.android_library_exports_can_start(&targets) {
             return;
         }
+        // The batch opens each photo, and pauses while Develop shows one.
+        self.leave_develop_for_batch(self.caps().tasks_run_in_service);
         let photos = targets
             .iter()
             .cloned()

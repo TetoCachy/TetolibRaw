@@ -306,6 +306,7 @@ pub(super) fn show_ai_mask_refresh_choice(
     ui: &mut Ui,
     id: &'static str,
     target_count: usize,
+    ends_history: bool,
     can_regenerate: bool,
 ) -> Option<AiMaskRefreshChoice> {
     let mut action = moduwu_design::DialogAction::None;
@@ -328,6 +329,9 @@ pub(super) fn show_ai_mask_refresh_choice(
                 ui.label(
                     tr("Regenerate them now for each destination image? Mask groups, settings, object strokes, and local adjustments are preserved."),
                 );
+                if ends_history {
+                    ui.label(tr("The photos open one after another for this, which clears the edit history of the open photo."));
+                }
                 if !can_regenerate {
                     ui.label(
                         egui::RichText::new(
@@ -719,12 +723,11 @@ pub(super) fn show_library_folder_dialogs(ui: &mut Ui, app: &mut CalibRawApp) {
     }
     if confirm_delete {
         if let (Some(root), Some(target)) = (app.library.root_folder.clone(), delete_target) {
-            if app
-                .open_folder_photo()
-                .is_some_and(|photo| photo.path().starts_with(&target))
-            {
-                app.detach_open_photo();
-                app.develop.current_path = None;
+            let closed = app.close_photo(
+                |open| matches!(open, SidecarTarget::Desktop(photo) if photo.path().starts_with(&target)),
+            );
+            if closed.is_some() {
+                app.close_open_photo();
             }
             app.library
                 .start_folder_operation(LibraryFolderOperation::Delete { root, target }, ui.ctx());

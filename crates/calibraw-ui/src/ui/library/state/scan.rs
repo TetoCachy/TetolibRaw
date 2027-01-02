@@ -383,6 +383,7 @@ impl LibraryState {
                 } else if let Some(remaining) = completion.remaining_clipboard {
                     self.image_clipboard = Some(remaining);
                 }
+                self.moved_open_photo = completion.open_photo;
                 self.clear_selection();
                 self.report(completion.result.unwrap_or_else(|error| error));
                 self.refresh(context);
@@ -541,7 +542,7 @@ impl LibraryState {
                             let entry = &self.entries[index];
                             let shown = &entry.edits;
                             let shows_render = *shown == ThumbnailEdits::Developed;
-                            let render_kept = shows_render
+                            let render_kept = entry.shows_render
                                 && (entry.texture.is_some() || entry.resident_thumbnail.is_some());
                             // The new state, and whether the tile keeps the
                             // thumbnail it has instead of the loaded one.
@@ -588,6 +589,7 @@ impl LibraryState {
                             let decoded_size = [thumbnail.width, thumbnail.height];
                             let install_pixels =
                                 display_priority || requested || entry.texture.is_some();
+                            entry.shows_render = entry.edits == ThumbnailEdits::Developed;
                             entry.resident_thumbnail = Some(resident_thumbnail);
                             entry.texture_is_resident = false;
                             if install_pixels {

@@ -674,13 +674,36 @@ canvases, mask cards, and colour controls in their existing components.
   select through `TileSelection`: the check circle, clicks with Ctrl (Command)
   or Shift, any click while selecting, and on touch screens a long press, which
   a drag extends. While the filmstrip shows (`Develop::selects_photos`), the
-  rating keys act on the selection, and Shift with ← and →, Select all (in
-  Retouch it selects strokes) and Escape change it, and so does Android's Back.
+  rating keys act on the selection, and so do Delete, Copy edits, Copy some
+  edits, Paste edits and Export (`take_photo_key`), unless Develop has the same
+  key for something of its own. Shift with ← and →, Select all and Escape change
+  the selection, and so does Android's Back. In Retouch, Select all and Delete
+  are for the strokes.
   Space stays with the photo, which it pans while held; the filmstrip has no
   active photo of its own to add, only the open one. A selection with the open
   photo that the filters hide hands over to the nearest photo still shown. In
   Develop a selection with no photo left ends. The ratings in the top bar stay
   with the open photo, and so do the keys while the filmstrip is hidden.
+  The Library's selection bar (`show_selection_action_bar`) shows over the
+  bottom of Develop's canvas too, with every action for several photos, and
+  what else floats there keeps clear of it (`preview::lower_control`). On touch
+  devices, where the filmstrip has no photo menu, its More compares with the
+  one photo selected.
+- A library action must not assume that the Library shows, nor lose an edit of
+  the open photo, which may be among its photos:
+  - It stays on the tab it started from. Only an AI-mask refresh, unless it
+    updates the open photo alone, and a media-library export leave Develop, as
+    they open photos of their own (`leave_develop_for_batch`).
+  - What reads saved edits saves the open photo first (`save_open_photo_among`)
+    and waits for that: a library job does by itself, a `FileAction` through
+    `edit_saves_written`.
+  - What writes edits changes those of the open photo in the editor, and stops
+    a photo that is still opening to open it again afterwards
+    (`stop_opening`): its load may have read the edits before.
+  - What moves or deletes the file closes the photo. Then the photo opens again
+    at its new place, or Develop goes on to the nearest shown one that stays.
+    With none, `close_open_photo` leaves Develop empty: edits to a photo whose
+    file is gone would not be saved.
 - While a photo opens, also in place of another, Develop's panels and
   Portrait's sheet have nothing of it, or defaults in place of its edit
   (`ui::photo_contents`). What only an open photo has takes

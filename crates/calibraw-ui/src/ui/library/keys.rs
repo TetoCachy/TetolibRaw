@@ -199,7 +199,11 @@ pub(super) fn review_from_keyboard(
     if !library_actions_enabled(app) {
         return;
     }
-    let place = active.and_then(|active| app.library.place_of(&active, &targets));
+    let changed: HashSet<_> = targets.iter().map(|asset| &asset.id).collect();
+    let place = active.and_then(|active| {
+        app.library
+            .place_of(&active, |asset| changed.contains(&asset.id))
+    });
     if !app.review_photos_from_keyboard(targets, change) {
         return;
     }
@@ -207,6 +211,39 @@ pub(super) fn review_from_keyboard(
     if let Some(asset) = next {
         app.library.activate_id(asset.id);
     }
+}
+
+/// Takes a key that starts a photo action, for the photos selected in the
+/// filmstrip. Copying adjustments takes the open photo's with several of them
+/// selected. In Retouch, Delete is for the strokes.
+pub(crate) fn take_photo_key(
+    ctx: &egui::Context,
+    app: &CalibRawApp,
+    focus: KeyFocus,
+) -> Option<LibraryAction> {
+    let retouching = app.ui.sidebar_tab == crate::app::SidebarTab::Inpainting;
+    let keys = PHOTO_SHORTCUTS
+        .into_iter()
+        .filter_map(|(action, key)| match key {
+            GridKey::Photo(PhotoKey::Delete) if retouching => None,
+            GridKey::Photo(key) => Some((action, key)),
+            _ => None,
+        });
+    let keys: Vec<_> = keys.collect();
+    let actions: Vec<_> = keys.iter().map(|(action, _)| *action).collect();
+    let pressed = ctx.input_mut(|input| app.preferences.shortcuts.take(input, &actions, focus))?;
+    let (_, key) = keys.into_iter().find(|(action, _)| *action == pressed)?;
+    // Like the bar and menus, no photo action starts while another runs.
+    if !library_actions_enabled(app) {
+        return None;
+    }
+    let selected = app.library.selected_assets();
+    let open = super::review::current_photo_asset(app);
+    let source = match &selected[..] {
+        [photo] => Some(photo.clone()),
+        _ => open,
+    };
+    photo_action(&app.library, key, source.as_ref(), selected)
 }
 
 /// Copying adjustments takes the `active` photo; the others take the

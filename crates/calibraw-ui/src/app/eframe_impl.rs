@@ -276,6 +276,8 @@ impl CalibRawApp {
         self.poll_merge(frame);
         self.poll_library_review_saves();
         self.poll_adjustment_job(frame);
+        self.reopen_photo_after_batch(frame);
+        self.reopen_moved_photo(frame);
         self.resume_pending_ai_denoise();
     }
 
@@ -737,6 +739,11 @@ impl eframe::App for CalibRawApp {
         } else {
             egui::CentralPanel::default().frame(moduwu_design::window_frame(ui))
         };
+        // None outside docked Develop, whose canvas alone it covers.
+        let selection_bar = Develop::selects_photos(ui.ctx(), self)
+            .then(|| crate::ui::library::selection_bar_rect(ui.ctx()))
+            .flatten();
+        crate::ui::preview::remember_selection_bar(ui.ctx(), selection_bar);
         // The central panel's outer rect, which the filmstrip toggle sits in.
         let panel = ui.available_rect_before_wrap();
         let central = central_panel.show(ui, |ui| match self.ui.active_tab {
@@ -769,6 +776,7 @@ impl eframe::App for CalibRawApp {
                 surfaces.round_canvas_corners(ui, canvas, filmstrip_shown);
                 // Once the photo's frame is drawn: opening the next one closes it.
                 crate::ui::develop::follow_touch_swipe(ui.ctx(), self, swipe, frame);
+                Develop::show_selection_bar(ui.ctx(), self, frame, panel);
             }
             AppTab::Settings => Settings::show(ui, self),
         });

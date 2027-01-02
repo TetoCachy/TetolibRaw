@@ -218,7 +218,7 @@ impl CalibRawApp {
         self.apply_brush_drag_actions(brush_drag.actions);
         viewport.set_brush_drag(brush_drag.holds_pointer);
         if let Some(action) = Preview::photo_context_menu(self, &viewport) {
-            crate::ui::library::apply_library_action(ui, self, frame, action);
+            crate::ui::library::apply_library_action(ui.ctx(), self, frame, action);
         }
 
         let detail = PreviewDetailImage::of(self, clipping_detail);
