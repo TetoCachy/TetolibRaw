@@ -879,8 +879,9 @@ themes when a change affects appearance.
 
 ### Tutorials and feature popups
 
-A tutorial belongs to a screen (`ui/guide/tour.rs`): the first time the screen
-opens, it dims the app and brightens the few things the screen is about, each
+A tutorial belongs to a screen (`ui/guide/tour.rs`), or to a view that takes
+its place, such as Quick preview in the library: the first time it opens, the
+tutorial dims the app and brightens the few things the screen is about, each
 with a title and a sentence or two on a small card, a few to a page and one
 to a page on phones and narrow windows. A feature popup
 (`ui/guide/popup.rs`) explains one control in a card beside its panel while
@@ -916,7 +917,9 @@ placeholder. A photo is a still WebP, 960x640, without metadata, in
 Every gesture or behaviour the copy names must be the one the view it points
 at handles, on every layout it shows on: give a wording per layout through
 `Device` (touch, overlay, sheet, narrow) where taps, clicks or the place of a
-control differ, and add the translations in the same change.
+control differ, and add the translations in the same change. Name only keys that
+Settings lists as fixed (`ui/settings/shortcuts.rs`): the user can change the
+others.
 
 - Anchor: add an `Anchor` variant named for what it is, not where a layout
   puts it, and mark it where the view draws it with one line:
