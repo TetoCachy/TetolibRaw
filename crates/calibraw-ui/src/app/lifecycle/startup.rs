@@ -30,14 +30,14 @@ impl CalibRawApp {
         platform: Arc<dyn Platform>,
     ) -> Self {
         let caps = platform.caps();
-        let xmp_review = if caps.xmp_reviews {
-            crate::sidecar::xmp_review::XmpReviewSettings {
-                sync: performance.xmp_review_sync,
-                sidecar_name: performance.xmp_sidecar_name,
-                label_names: performance.xmp_label_names.clone(),
-            }
-        } else {
-            crate::sidecar::xmp_review::XmpReviewSettings::default()
+        let xmp_review = crate::sidecar::xmp_review::XmpReviewSettings {
+            sync: if caps.xmp_reviews {
+                performance.xmp_review_sync
+            } else {
+                crate::sidecar::xmp_review::XmpReviewSync::Off
+            },
+            sidecar_name: performance.xmp_sidecar_name,
+            label_names: performance.xmp_label_names.clone(),
         };
         crate::sidecar::xmp_review::set_xmp_review_settings(xmp_review.clone());
         let discord_presence = DiscordPresence::new(performance.discord_rich_presence);

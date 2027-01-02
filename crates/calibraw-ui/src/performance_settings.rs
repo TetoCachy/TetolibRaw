@@ -8,6 +8,7 @@ use crate::pipeline::{
 };
 use crate::platform::PlatformCaps;
 use crate::services::replay::ReplayDetail;
+use crate::sidecar::xmp_review::XmpReviewSync;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
@@ -20,8 +21,8 @@ use std::path::{Path, PathBuf};
 // version 7 moved the Calibration card above Lens Corrections; version 8 saved
 // the watermark's offset from its anchor in place of its margin; version 9
 // added the text watermark, the default kind; version 10 added automatic HDD
-// mode. See `sanitized`.
-const SETTINGS_VERSION: u32 = 10;
+// mode; version 11 reads ratings from XMP by default. See `sanitized`.
+const SETTINGS_VERSION: u32 = 11;
 const DEFAULT_PRESET_AMOUNT: f32 = 1.0;
 /// The desktop decoded-RAW cache default before version 2 raised it, so that
 /// Develop can prefetch both neighbours of the open photo.
@@ -355,7 +356,7 @@ pub(crate) struct PerformanceSettings {
     pub hdd_mode: bool,
     /// How ratings use XMP files; folder storage only.
     #[serde(deserialize_with = "lenient")]
-    pub xmp_review_sync: crate::sidecar::xmp_review::XmpReviewSync,
+    pub xmp_review_sync: XmpReviewSync,
     #[serde(deserialize_with = "lenient")]
     pub xmp_sidecar_name: crate::sidecar::xmp_review::XmpSidecarName,
     /// What XMP files call the color labels.
@@ -972,7 +973,7 @@ impl PerformanceSettings {
             discord_rich_presence: false,
             hdd_mode_automatic: true,
             hdd_mode: false,
-            xmp_review_sync: crate::sidecar::xmp_review::XmpReviewSync::default(),
+            xmp_review_sync: XmpReviewSync::default(),
             xmp_sidecar_name: crate::sidecar::xmp_review::XmpSidecarName::default(),
             xmp_label_names: crate::sidecar::xmp_review::LabelNames::default(),
             camera_profile_mode: CameraProfileMode::default(),
@@ -1097,6 +1098,12 @@ impl PerformanceSettings {
         // migration: remove in v2.0.0. Listed in `calibraw_core`'s `migrations`.
         if self.version < 10 && self.hdd_mode {
             self.hdd_mode_automatic = false;
+        }
+        // Version 11: ratings are read from XMP by default. Every save wrote the
+        // old default, Off, so it becomes Read once; neither writes XMP.
+        // migration: remove in v2.0.0. Listed in `calibraw_core`'s `migrations`.
+        if self.version < 11 && self.xmp_review_sync == XmpReviewSync::Off {
+            self.xmp_review_sync = XmpReviewSync::Read;
         }
         self.version = SETTINGS_VERSION;
         // Setup offers the default until the user has chosen; earlier builds

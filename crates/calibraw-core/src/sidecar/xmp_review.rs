@@ -34,11 +34,11 @@ const MAX_XMP_BYTES: u64 = 64 * 1024 * 1024;
 #[serde(rename_all = "snake_case")]
 pub enum XmpReviewSync {
     /// XMP is neither read nor written.
-    #[default]
     Off,
     /// A photo without a CalibRaw sidecar shows the review its XMP records,
     /// which its first sidecar keeps. Reviews are saved to CalibRaw's
     /// sidecar only.
+    #[default]
     Read,
     /// What XMP records wins over CalibRaw's sidecar, and every review change
     /// is saved to XMP as well.
@@ -101,7 +101,7 @@ pub struct XmpReviewSettings {
 }
 
 static SETTINGS: RwLock<XmpReviewSettings> = RwLock::new(XmpReviewSettings {
-    sync: XmpReviewSync::Off,
+    sync: XmpReviewSync::Read,
     sidecar_name: XmpSidecarName::WithExtension,
     label_names: LabelNames::english(),
 });
