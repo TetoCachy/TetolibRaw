@@ -101,12 +101,12 @@ impl EditTransfer<'_> {
                 raw.settle_detail(exposure);
                 exposure.settle_film(raw, destination.geometry)
             }
-            TransferDestination::Closed { raster: true } => {
+            TransferDestination::Closed { raster: true, .. } => {
                 exposure.white_balance = WhiteBalance::AsShot;
                 FilmSettlement::Unchanged
             }
             // Resolved when the photo is opened.
-            TransferDestination::Closed { raster: false } => FilmSettlement::Unchanged,
+            TransferDestination::Closed { raster: false, .. } => FilmSettlement::Unchanged,
         };
         // A camera look matches a camera RAW developed as a positive; a
         // rendered photo or a film negative takes no pasted one.
@@ -114,7 +114,7 @@ impl EditTransfer<'_> {
             TransferDestination::Open(raw) => {
                 crate::app::camera_match::camera_match_applies(raw, &destination.exposure)
             }
-            TransferDestination::Closed { raster } => {
+            TransferDestination::Closed { raster, .. } => {
                 !raster && destination.exposure.film.is_positive()
             }
         };
@@ -160,9 +160,11 @@ struct TransferApplied {
 enum TransferDestination<'a> {
     Open(&'a LoadedRaw),
     /// A photo that is not open. `raster` when it is certainly a rendered
-    /// photo or raster TIFF, which has no white-balance model.
+    /// photo or raster TIFF, which has no white-balance model; `camera_raw`
+    /// when its first open corrects its lens ([`is_camera_raw_source`]).
     Closed {
         raster: bool,
+        camera_raw: bool,
     },
 }
 
@@ -172,8 +174,20 @@ impl TransferDestination<'_> {
     fn has_sensor_data(self) -> bool {
         match self {
             Self::Open(raw) => raw.pixel_layout() == PixelLayout::Mosaic,
-            Self::Closed { raster } => !raster,
+            Self::Closed { raster, .. } => !raster,
         }
+    }
+
+    /// Whether the photo is a closed camera RAW, whose first open corrects its
+    /// lens.
+    fn awaits_automatic_lens(self) -> bool {
+        matches!(
+            self,
+            Self::Closed {
+                camera_raw: true,
+                ..
+            }
+        )
     }
 }
 
@@ -499,7 +513,11 @@ impl LibraryEditReader {
             let saved = (|| {
                 let edits = self.read(&asset)?;
                 let raster = library_asset_is_raster(&asset);
-                let changed = self.transfer_to_closed(transfer, &edits, raster);
+                let photo = TransferDestination::Closed {
+                    raster,
+                    camera_raw: !raster && library_asset_is_camera_raw(&asset),
+                };
+                let changed = self.transfer_to_closed(transfer, &edits, photo);
                 let result = changed.as_ref().unwrap_or(&edits);
                 let denoise_missing = result.exposure.ai_denoise_enabled
                     && !raster
@@ -554,9 +572,8 @@ impl LibraryEditReader {
         &self,
         transfer: EditTransfer<'_>,
         edits: &SidecarEditState,
-        raster: bool,
+        photo: TransferDestination<'_>,
     ) -> Option<SidecarEditState> {
-        let photo = TransferDestination::Closed { raster };
         if let EditTransfer::Batch(edit) = transfer {
             let opened = self.as_first_opened(edits.clone(), photo);
             let mut changed = opened.clone();
@@ -566,7 +583,7 @@ impl LibraryEditReader {
             let lens_chosen = edit.lens.is_some() && changed.lens != edits.lens;
             return (lens_chosen || changed != opened).then_some(changed);
         }
-        let first_open = FirstOpenDefaults::awaited_by(edits, self.automatic_lens);
+        let first_open = self.first_open_defaults(edits, photo);
         let mut changed = edits.clone();
         transfer.apply(&mut changed, photo);
         // Without edits the photo would still open as if for the first time.
@@ -574,6 +591,17 @@ impl LibraryEditReader {
             first_open.leave_to_open(&mut changed, transfer.selection());
         }
         Some(changed)
+    }
+
+    fn first_open_defaults(
+        &self,
+        edits: &SidecarEditState,
+        photo: TransferDestination<'_>,
+    ) -> FirstOpenDefaults {
+        let automatic_lens = self
+            .automatic_lens
+            .for_source(photo.awaits_automatic_lens());
+        FirstOpenDefaults::awaited_by(edits, automatic_lens)
     }
 
     /// `edits` with what the photo's first open adds. What depends on its file
@@ -584,7 +612,7 @@ impl LibraryEditReader {
         photo: TransferDestination<'_>,
     ) -> SidecarEditState {
         let unopened = !crate::sidecar::edit_state_has_adjustments(&edits);
-        FirstOpenDefaults::awaited_by(&edits, self.automatic_lens)
+        self.first_open_defaults(&edits, photo)
             .leave_to_open(&mut edits, EditSelection::default());
         if !unopened {
             return edits;
@@ -594,8 +622,10 @@ impl LibraryEditReader {
             edits.camera_profile = self.last_camera_profile.clone();
         }
         if let Some((preset, amount)) = &self.new_photo_preset {
-            let amount = *amount;
-            EditTransfer::Preset { preset, amount }.apply(&mut edits, photo);
+            if let Some(preset) = &preset.for_new_photo(photo.awaits_automatic_lens()) {
+                let amount = *amount;
+                EditTransfer::Preset { preset, amount }.apply(&mut edits, photo);
+            }
         }
         // Neither profile was chosen for this photo.
         edits.camera_profile_unchecked = edits.camera_profile.is_some();
@@ -674,6 +704,19 @@ fn library_asset_is_raster(asset: &crate::ui::library::LibraryAsset) -> bool {
             std::path::Path::new(&asset.display_name),
         )
         .is_some(),
+    }
+}
+
+/// Whether a photo that is not open and not certainly a raster
+/// ([`library_asset_is_raster`]) is a camera RAW. On the desktop it holds
+/// sensor data, whatever its name; Android documents are judged by name, where
+/// a TIFF may be an export or a merge.
+fn library_asset_is_camera_raw(asset: &LibraryAsset) -> bool {
+    match &asset.locator {
+        SidecarTarget::Desktop(_) => true,
+        SidecarTarget::Android(photo) => {
+            crate::pipeline::is_camera_raw_path(std::path::Path::new(&photo.display_name))
+        }
     }
 }
 

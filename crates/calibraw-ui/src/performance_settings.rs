@@ -373,7 +373,8 @@ pub(crate) struct PerformanceSettings {
     pub camera_profile_auto_detect: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_camera_profile: Option<PathBuf>,
-    /// Apply the matched Lensfun profile when a photo without saved edits opens.
+    /// Apply the matched Lensfun profile when a RAW photo without saved edits
+    /// opens.
     pub automatic_lens_correction: bool,
     pub automatic_lens_geometry: bool,
     pub automatic_lens_vignetting: bool,

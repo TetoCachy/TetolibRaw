@@ -419,7 +419,8 @@ pub(super) fn run_document_load(job: DocumentLoadJob) -> Result<LoadedPreview, L
                 crate::luts::ResolvedLook::creative(Arc::clone(table), look.amount)
             });
 
-        let (saved_lens, automatic_lens) = lens_to_open(saved_lens, automatic_lens);
+        let camera_raw = is_camera_raw_source(&original_raw, &label);
+        let (saved_lens, automatic_lens) = lens_to_open(saved_lens, automatic_lens, camera_raw);
         let lens_state_saved = saved_lens.is_some();
         let hot_pixels_removed = source_removes_hot_pixels(&exposure, &original_raw);
         stop_if_replaced()?;
@@ -448,7 +449,7 @@ pub(super) fn run_document_load(job: DocumentLoadJob) -> Result<LoadedPreview, L
             && lens_correction.mode() != LensMode::BuiltIn
             && lens_correction.catalog.available
             && lens_correction.catalog.auto_match.is_none()
-            && is_camera_raw_source(&original_raw, &label);
+            && camera_raw;
         stop_if_replaced()?;
         if let SidecarTarget::Android(photo) = &sidecar_target {
             use crate::sidecar::PhotoCompanion;
@@ -721,7 +722,8 @@ pub(super) fn prepare_ahead_of_open(
         ..
     } = InitialEdits::resolve(None, None, loaded_sidecar, context.initial_exposure);
     decoded.original.settle_detail(&mut exposure);
-    let (saved_lens, automatic_lens) = lens_to_open(saved_lens, context.automatic_lens);
+    let camera_raw = is_camera_raw_source(&decoded.original, &source.sidecar_target.file_name());
+    let (saved_lens, automatic_lens) = lens_to_open(saved_lens, context.automatic_lens, camera_raw);
     let (lens_correction, full_raw) = apply_saved_source_corrections(
         &decoded,
         source_removes_hot_pixels(&exposure, &decoded.original),
@@ -1079,10 +1081,11 @@ fn record_edit_state(exposure: &ExposureParams, masks: &MaskStack) {
 /// The lens edit to restore and the automatic correction of a photo without
 /// one. An edit the Library left automatic is none to restore: the photo opens
 /// as if for the first time, under the choice the edit holds instead of the
-/// `settings`'.
+/// `settings`', which only corrects a camera RAW (`camera_raw`).
 fn lens_to_open(
     saved: Option<crate::sidecar::LensEditState>,
     settings: AutomaticLensCorrection,
+    camera_raw: bool,
 ) -> (
     Option<crate::sidecar::LensEditState>,
     AutomaticLensCorrection,
@@ -1092,7 +1095,7 @@ fn lens_to_open(
         .and_then(AutomaticLensCorrection::of_unopened_edit)
     {
         Some(automatic) => (None, automatic),
-        None => (saved, settings),
+        None => (saved, settings.for_source(camera_raw)),
     }
 }
 
@@ -1506,16 +1509,6 @@ fn create_preview_pipeline(
         pipeline_started.elapsed().as_secs_f64()
     ));
     Ok(pipeline)
-}
-
-/// Whether `raw` came from a camera RAW, the only source the missing lens
-/// profile prompt is for. Sensor mosaics always do; a camera-linear raster
-/// does only when `label` (the file name) names a camera RAW such as a linear
-/// DNG, since rendered TIFFs and other rasters can carry camera colour too.
-fn is_camera_raw_source(raw: &LoadedRaw, label: &str) -> bool {
-    !raw.is_pre_demosaiced_raster()
-        || (raw.is_camera_linear_raster()
-            && crate::pipeline::is_camera_raw_path(std::path::Path::new(label)))
 }
 
 #[cfg(test)]

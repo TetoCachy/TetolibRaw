@@ -471,7 +471,7 @@ pub(crate) enum LensMode {
 /// The Settings choice for lens correction on photos with no saved edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AutomaticLensCorrection {
-    /// Apply the profile matched from the RAW metadata when a photo opens.
+    /// Apply the profile matched from its metadata when a RAW photo opens.
     pub enabled: bool,
     /// Which parts of that profile the automatic correction (and a card
     /// reset) uses.
@@ -492,6 +492,17 @@ impl Default for AutomaticLensCorrection {
 }
 
 impl AutomaticLensCorrection {
+    /// The Settings choice as a photo without edits takes it. Only a camera
+    /// RAW (`camera_raw`) is corrected: a JPEG, an export or a merge names
+    /// its lens too, but is usually corrected already or, as a panorama, no
+    /// longer what the lens drew. Its card still selects the matched profile.
+    pub(crate) fn for_source(self, camera_raw: bool) -> Self {
+        Self {
+            enabled: self.enabled && camera_raw,
+            ..self
+        }
+    }
+
     /// The lens edit of a photo that has not been opened, which its first
     /// open settles ([`LensSource::Automatic`]).
     pub(crate) fn unopened_edit(self) -> LensEditState {
@@ -584,17 +595,15 @@ impl LensCorrectionState {
 
     /// Whether the profile, its corrections or the source differ from what
     /// [`Self::automatic`] would set, which the Lens Corrections card's reset
-    /// restores. The switch is not compared.
+    /// restores, or the card is on where that would leave it off. A card
+    /// switched off is no difference, as its switch already shows it.
     pub(crate) fn differs_from_automatic(&self, automatic: AutomaticLensCorrection) -> bool {
-        let (maker, model) = self
-            .catalog
-            .auto_match
-            .as_ref()
-            .map_or(("", ""), |lens| (lens.maker.as_str(), lens.model.as_str()));
-        self.source != Self::automatic_source(automatic, self.built_in_available)
+        let reset = Self::automatic_edit(&self.catalog, automatic, self.built_in_available);
+        self.source != reset.source
             || self.corrections != automatic.corrections
-            || self.selected_maker != maker
-            || self.selected_model != model
+            || self.selected_maker != reset.maker
+            || self.selected_model != reset.model
+            || (self.enabled && !reset.enabled)
     }
 
     /// The selector's mode. A built-in source on a photo without a built-in
@@ -838,6 +847,16 @@ pub(super) fn source_removes_hot_pixels(exposure: &ExposureParams, raw: &LoadedR
     exposure.removes_hot_pixels() && hot_pixel_removal_applies(raw)
 }
 
+/// Whether `raw` came from a camera RAW, the only source whose lens is
+/// corrected automatically. Sensor mosaics always do; a camera-linear raster
+/// does only when `label` (the file name) names a camera RAW such as a linear
+/// DNG, since rendered TIFFs and other rasters can carry camera colour too.
+pub(super) fn is_camera_raw_source(raw: &LoadedRaw, label: &str) -> bool {
+    !raw.is_pre_demosaiced_raster()
+        || (raw.is_camera_linear_raster()
+            && crate::pipeline::is_camera_raw_path(std::path::Path::new(label)))
+}
+
 pub(super) struct PreparedLensCorrection {
     pub(super) full_raw: Arc<LoadedRaw>,
     pub(super) preview_raw: Arc<LoadedRaw>,
@@ -942,6 +961,13 @@ impl DevelopState {
     /// else as it was prepared for editing.
     pub(crate) fn photo_raw(&self) -> Option<&LoadedRaw> {
         self.original_raw.as_deref().or(self.loaded_raw.as_deref())
+    }
+
+    /// Whether the open photo came from a camera RAW.
+    pub(crate) fn is_camera_raw(&self) -> bool {
+        self.photo_raw()
+            .zip(self.current_label.as_deref())
+            .is_some_and(|(raw, label)| is_camera_raw_source(raw, label))
     }
 }
 

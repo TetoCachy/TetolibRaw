@@ -275,6 +275,18 @@ impl Preset {
         Some(preset)
     }
 
+    /// The preset as a photo without edits takes it when it is set for new
+    /// photos. Only a camera RAW (`camera_raw`) takes its lens correction: any
+    /// other photo may be corrected already. `None` when nothing is left.
+    pub fn for_new_photo(&self, camera_raw: bool) -> Option<Self> {
+        let mut preset = self.clone();
+        if !camera_raw {
+            preset.selection.lens_correction = false;
+            preset.edits.lens = crate::sidecar::LensEditState::default();
+        }
+        (!preset.selection.is_empty()).then_some(preset)
+    }
+
     // A hover preview shows the part of a preset that renders without reloading
     // the photo or running AI models: the adjustment groups, plus masks and
     // effects placed by hand. Camera profile, lens correction, geometry, RAW

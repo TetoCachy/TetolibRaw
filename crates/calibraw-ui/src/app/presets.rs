@@ -500,7 +500,11 @@ impl CalibRawApp {
     }
 
     pub(crate) fn apply_new_photo_preset(&mut self, frame: &eframe::Frame) {
-        let Some(preset) = self.new_photo_preset().cloned() else {
+        let camera_raw = self.develop.is_camera_raw();
+        let Some(preset) = self
+            .new_photo_preset()
+            .and_then(|preset| preset.for_new_photo(camera_raw))
+        else {
             return;
         };
         let result = self.apply_edit_transfer_to_current(

@@ -326,7 +326,7 @@ const DEVELOP: &[Group] = &[
         help: "Applied once, when a photo without saved edits first opens in Develop.",
         settings: &[
             Setting::form("default-preset", "Apply preset",
-                "Applied once, when the photo first opens in Develop.",
+                "Applied once, when the photo first opens in Develop. The preset's lens correction is used for RAW photos only.",
                 Settings::show_new_photo_preset)
                 .found_by(&["Default preset"])
                 .when(|app| app.presets.is_available()),
@@ -336,7 +336,7 @@ const DEVELOP: &[Group] = &[
                 .found_by(&["Match new photos to the camera's look"])
                 .in_setup(SetupSection::CameraMatch),
             Setting::form("lens", "Apply lens correction",
-                "Applies the Lensfun profile matched from the photo's RAW metadata when you open it. Enabled by default.",
+                "Applies the Lensfun profile matched from its metadata when you open a RAW photo. Enabled by default.",
                 Settings::show_lens_correction)
                 .found_by(&["Geometry", "Vignetting", "Ask when no profile matches",
                     "Corrects distortion and colour fringing (lateral chromatic aberration) automatically.",

@@ -115,6 +115,16 @@ change that establishes a boundary, not in advance.
   Whatever decodes the photo next settles them (`lens_to_open`,
   `LensEditState::requested_correction`, `LoadedRaw::settle_detail`), and
   opening it saves the result.
+- The lens of a photo without edits is corrected automatically only when the
+  photo is a camera RAW (`is_camera_raw_source`,
+  `AutomaticLensCorrection::for_source`). JPEGs, PNGs and TIFFs, and so
+  CalibRaw's exports and merges, keep the lens name in their EXIF but not
+  whether the lens was corrected. They open uncorrected with the matched
+  profile selected, so one switch corrects them, and take the preset for new
+  photos without its lens correction (`Preset::for_new_photo`). That holds for
+  a merge made without lens correction too: it was switched off there, no
+  profile matched, or its sources were not camera RAWs and may have been
+  corrected already, and a panorama is no longer the image the lens drew.
 - A batch edit (`sidecar::BatchEdit`) names changes instead of a photo to take
   them from, and is applied like a paste or preset (`EditTransfer`). It changes
   what the photo opens with, so a photo without edits first gets the camera

@@ -70,10 +70,14 @@ impl Sidebar {
         // The card's switch is the lens correction's own: off, neither the
         // profile or manual correction nor chromatic aberration removal applies.
         let on = app.develop.lens_correction.enabled;
+        let automatic = app
+            .preferences
+            .automatic_lens_correction
+            .for_source(app.develop.is_camera_raw());
         let edited = app
             .develop
             .lens_correction
-            .differs_from_automatic(app.preferences.automatic_lens_correction)
+            .differs_from_automatic(automatic)
             || app.develop.exposure.chromatic_aberration
                 != ExposureParams::default().chromatic_aberration;
         let state = adjustment_cards::CardState::new(on, edited);
@@ -277,7 +281,6 @@ impl Sidebar {
                 changes.exposure = true;
             }
             adjustment_cards::CardAction::Reset => {
-                let automatic = app.preferences.automatic_lens_correction;
                 let state = &mut app.develop.lens_correction;
                 *state = crate::app::LensCorrectionState::automatic(
                     state.catalog.clone(),

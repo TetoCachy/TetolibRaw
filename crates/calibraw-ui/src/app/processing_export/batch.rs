@@ -58,8 +58,8 @@ struct DesktopLibraryExportContext {
     camera_profile_folder: Option<PathBuf>,
     last_camera_profile: Option<PathBuf>,
     default_exposure: ExposureParams,
-    /// The lens correction of photos without edits, as their first open
-    /// would give it.
+    /// The Settings choice, narrowed for each photo without edits as its
+    /// first open would (`AutomaticLensCorrection::for_source`).
     automatic_lens: AutomaticLensCorrection,
     /// Whether photos without a sidecar get Camera match, as their first
     /// open would give it.
@@ -71,14 +71,14 @@ struct DesktopLibraryExportContext {
 }
 
 impl DesktopLibraryExportContext {
-    /// The edits a photo without any would first open with.
+    /// The edits a photo without any would first open with, except for its
+    /// automatic lens correction, which depends on the decoded photo.
     fn first_open_edits(&self) -> SidecarEditState {
         SidecarEditState {
             exposure: ExposureParams {
                 detail_pending: true,
                 ..self.default_exposure
             },
-            lens: self.automatic_lens.unopened_edit(),
             ..crate::sidecar::default_edit_state()
         }
     }
@@ -222,12 +222,14 @@ fn prepare_desktop_library_export_item(
         return Err("batch export cancelled".to_owned());
     }
 
+    let mut first_open = true;
     let (mut edits, requested_camera_profile) = match crate::sidecar::load_desktop(&job.source) {
         Ok(Some(loaded)) if crate::sidecar::edit_state_has_adjustments(&loaded.edits) => {
             let requested = CameraProfileChoice::from_saved(
                 loaded.edits.camera_profile.as_deref(),
                 camera_profile_folder,
             );
+            first_open = false;
             (loaded.edits, requested)
         }
         // No sidecar, or one without adjustments: export like a first import,
@@ -275,6 +277,13 @@ fn prepare_desktop_library_export_item(
         })?
     };
     original_raw.settle_detail(&mut edits.exposure);
+    if first_open {
+        let camera_raw = is_camera_raw_source(&original_raw, &job.source.path().to_string_lossy());
+        edits.lens = context
+            .automatic_lens
+            .for_source(camera_raw)
+            .unopened_edit();
+    }
     context.export_override.apply(&mut edits);
 
     if cancellation.load(Ordering::Acquire) {
